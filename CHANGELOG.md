@@ -42,3 +42,9 @@
 - Phase 3 tools, run from the PC against the Zero (`docs/phase3.md`): `make device-check`, `device-run`,
   `device-shot`, `device-mem`, `device-logs` and `device-tools`, each printing a summary to paste; none needs `sudo`
   or draws on the LCD.
+- The RG DS Plus port's first phase, DS-0, the device check (`docs/rgds-ds0.md`), run from the PC over ssh as root:
+  `make device-check-rgds` reads the DS+'s facts and changes nothing; `make device-probe-rgds` puts a small probe in
+  the menu's Apps (and takes it away again) to see what an app started there sees; `make device-hands-rgds STEP=...`
+  runs the steps that need you at the DS+ (buttons, touch, signals, the lid, a board, the charger, the menu's settings,
+  the battery, Weston), in your own terminal. Nothing of meshflash goes on the DS+ yet, nothing draws on its screens,
+  and every program refuses to run on anything that isn't an RG DS Plus.

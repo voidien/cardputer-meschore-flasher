@@ -96,6 +96,20 @@ make device-logs    # screen.log, config.json and drafts.json from the Zero
 make device-tools   # copies keyrate.py there, for the CLI app: how it repeats a held key
 ```
 
+### The RG DS Plus
+
+meshflash is being ported to the Anbernic RG DS Plus on its stock Linux (`docs/rgdsplus-research.md` is the research,
+`SPEC.md` 12 the phases). The first phase, DS-0, only reads the DS+: `docs/rgds-ds0.md` is its runbook. The DS+ is
+reached as root over ssh with a key (`ssh-copy-id root@<address>` first, then `passwd` there to change the stock root
+password), and `RGDS=` names it:
+
+```bash
+make device-check-rgds RGDS=root@<address>               # read-only facts from the DS+
+make device-probe-rgds RGDS=root@<address> ACTION=install # the Apps probe: install, hold, release or remove
+make device-hands-rgds RGDS=root@<address> STEP=buttons   # a step with you at the DS+, in your own terminal
+make test-rgds                                            # the scripts' own tests (a fake DS+, no network)
+```
+
 ## For developers
 
 `make test` is the whole check (gofmt, vet on the host, arm64 and the demo build, race tests, and that the release

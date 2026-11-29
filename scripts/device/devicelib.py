@@ -116,22 +116,31 @@ def ssh(host, command, data=None, timeout=60):
     return r.returncode, r.stdout, r.stderr.decode("utf-8", "replace")
 
 
-def python_command(args):
-    return "python3 - " + " ".join(shlex.quote(a) for a in args)
+def python_command(args, flags=()):
+    """The command line that runs a program sent on stdin; flags go before the "-" (the RG DS Plus's -B). Without
+    flags it is the CardputerZero's line, to the byte, as before."""
+    return "python3 " + "".join(f + " " for f in flags) + "- " + " ".join(shlex.quote(a) for a in args)
 
 
-def run_device_python(host, source, args=(), timeout=120):
+NO_PYTHON = "the device has no python3 (the kit's docs/device.md lists 3.13 there)"
+
+
+def run_device_python(host, source, args=(), timeout=120, why=None, no_python=None, flags=()):
     """Runs a Python program on the device (sent on stdin) and returns its result (the JSON it printed after
-    RESULT_MARK), or raises Failed saying why."""
-    code, out, err = ssh(host, python_command(list(args)), source.encode(), timeout)
-    why = why_ssh_failed(host, code, err)
-    if why:
-        raise Failed(why)
+    RESULT_MARK), or raises Failed saying why.
+
+    why, no_python and flags let another device word its failures and run its programs its own way (the RG DS
+    Plus's, in rgdslib.py): why(host, code, stderr) in place of why_ssh_failed, the words for a device without
+    python3, and Python's own flags (-B there). Left out, they are the CardputerZero's, as before."""
+    code, out, err = ssh(host, python_command(list(args), flags), source.encode(), timeout)
+    failed = (why or why_ssh_failed)(host, code, err)
+    if failed:
+        raise Failed(failed)
     result = find_result(out.decode("utf-8", "replace"))
     if result is None:
         tail = quiet(err)
         if "python3: command not found" in tail or "python3: not found" in tail:
-            raise Failed("the device has no python3 (the kit's docs/device.md lists 3.13 there)")
+            raise Failed(no_python or NO_PYTHON)
         raise Failed("the device program ended without a result (exit %d): %s" % (code, tail[-2000:] or "no message"))
     return result
 

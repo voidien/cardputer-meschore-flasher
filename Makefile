@@ -16,14 +16,24 @@
 #   make device-mem       VmHWM and VmRSS of a running meshflash (S9), just before quitting it
 #   make device-logs      screen.log, config.json, drafts.json and keyrate.txt from the device
 #   make device-tools     copies keyrate.py to ~/meshflash-check/ on the device, for the CLI app
+# DS-0, the RG DS Plus's device check (docs/rgds-ds0.md, scripts/device/check_rgds.py): RGDS=root@<the DS+'s
+# address>, no default. Each reaches the DS+ as root with ssh in BatchMode, prints a summary to paste and keeps its
+# output under dist/rgds-ds0/. make test runs none of them, nor their tests (make test-rgds does).
+#   make device-check-rgds   read-only facts from the DS+, to paste first
+#   make device-probe-rgds   the Apps probe: ACTION=install (the default), remove, hold or release (writes: your go)
+#   make device-hands-rgds   STEP=<step>: a step with you at the DS+, run in your own terminal
+#   make test-rgds           the DS+ scripts' own tests (a fake DS+ in a temp folder: no ssh, no network)
 
 GO   ?= go
 PYTHON ?= python3
 export GOTOOLCHAIN ?= go1.25.4
 HOST ?= CardPuter
+# The RG DS Plus as root@<address>. Empty by default: the scripts refuse it and say how to set it.
+RGDS ?=
 
 .PHONY: test reference build-arm64 deploy install-desktop demo run-small icon
 .PHONY: device-check device-run device-shot device-mem device-logs device-tools
+.PHONY: device-check-rgds device-probe-rgds device-hands-rgds test-rgds
 
 # The last step: the release binary for the device links no fake world (internal/flash/fakeworld, the demo build's),
 # so fake boards can never show on the device, and no test code (package testing, net/http/httptest). A go list that
@@ -101,3 +111,19 @@ device-logs:
 # copy goes over the scripts' own ssh (its timeouts, its plain-words failures) and is checked by its sha256.
 device-tools:
 	$(PYTHON) scripts/device/tools.py --host $(HOST)
+
+# DS-0 (docs/rgds-ds0.md): thin calls of scripts/device/check_rgds.py, whose docstring says what each reads and
+# writes on the DS+. RGDS is quoted so an empty one reaches the script, which refuses it with how to set it. The @
+# keeps make from echoing the command line, which holds the DS+'s address (never printed: the summaries get pasted).
+device-check-rgds:
+	@$(PYTHON) scripts/device/check_rgds.py check --host "$(RGDS)"
+
+device-probe-rgds: ACTION ?= install
+device-probe-rgds:
+	@$(PYTHON) scripts/device/check_rgds.py probe "$(ACTION)" --host "$(RGDS)"
+
+device-hands-rgds:
+	@$(PYTHON) scripts/device/check_rgds.py hands "$(STEP)" --host "$(RGDS)"
+
+test-rgds:
+	$(PYTHON) scripts/device/test_rgds.py
