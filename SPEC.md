@@ -748,6 +748,7 @@ The RG DS Plus port's questions (`docs/rgdsplus-research.md` section 8), answere
 | Where its files go (8.6.3) | **`/root/.config/meshflash` and `/root/.cache/meshflash`** on the ext4 system partition, the same from the menu and over SSH |
 | The device check (8.6.6) | **a read-only script over SSH plus one probe started from Apps**, each printing a summary to paste back; the steps needing the owner's hands run with the owner there |
 | Who runs it | **the Claude session on the T14 runs the read-only check**; anything that writes (the probe, a deploy) only on the owner's go |
+| DS-0's tools (`docs/rgds-ds0.md`) | **the probe holds the menu away 15 minutes at most**, each hands-on step saying how long is left; **its output file sits beside it on the TF1 card**, removed with it at the end; **`WESTON_OUTPUT_FLOW`'s value is shown** (it joins the environment allowlist); **the DS+'s address may be printed** ("these are all local"), so the commands the words give can be pasted as they are; other addresses in what the DS+ sends back stay masked |
 | The other eleven (8.1.3, 8.1.4, 8.2.4, 8.2.5, 8.3.2-8.3.5, 8.6.2, 8.6.4, 8.6.5) | **as recommended**: Terminus built into meshflash (OFL); Swap Screens followed, so the keys stay on the touch panel; the stick ignored; a USB keyboard on the host port works, with a PC US layout; QWERTY with a number row and a symbols page, Enter, Esc, Tab and Backspace always shown; a password's text never on the keyboard, dots on top; a short buzz on each touch key; a panel switched off at start turned on for the run, the touch switch put back on exit; the entry named MeshFlash, its 240×180 icon shown to the owner first (S33); `make deploy-rgds` over SSH as root once the owner has run `ssh-copy-id`; the owner then sets a new root password with `passwd` |
 | Waiting for the device check | which port and cable Help names (8.5.3); a board whose USB chip has no driver, such as CH340 (8.5.2); which battery gauge the status line uses (8.5.4); no CA certificates on the device (8.7.2) |
 
@@ -910,3 +911,5 @@ The RG DS Plus port (29 Nov 2026), the same way, one phase at a time (`docs/rgds
 - 29 Nov 2026: the RG DS Plus port. The owner's answers are a new table in 11 (quitting is B held or Select + Start,
   not the recommendation), and its phases DS-0 to DS-3 are in 12. `docs/rgdsplus-research.md` is the research, and
   the intro says that the other sections still describe the CardputerZero alone until DS-1.
+- 29 Nov 2026, DS-0: the owner's answers on the device check's tools (the hold's 15 minutes, the probe's file on the
+  card, `WESTON_OUTPUT_FLOW` shown, the DS+'s address printable) are a row in 11's RG DS Plus table.
