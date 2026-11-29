@@ -10,6 +10,9 @@ app kit (`docs/standards.md` S1–S38, `docs/making-apps.md`, `docs/device.md` i
 disagree, the code wins: fix this file and add a line under "Changes to this spec".
 
 The owner's answers to the open choices (24 and 25 Nov 2026) are written in, and listed in section 11.
+meshflash is being ported to the owner's Anbernic RG DS Plus as well (29 Nov 2026): `docs/rgdsplus-research.md` is
+that research, section 11 has the owner's answers for it and section 12 its phases. The other sections still describe
+the CardputerZero alone; the port's DS-1 phase makes each say what differs on the DS Plus.
 `docs/phase2-design.md` is the plan for the screens, and agrees with this file.
 
 ## 1. Goals and non-goals
@@ -725,6 +728,29 @@ The device phase's questions (Phase 3), answered 25 and 27 Nov 2026:
 | Design 18.9's lock checks that the runbook left out (27 Nov) | **two added to step 7**: the Esc hold while locked and dark, and `kill -9` while dark (the owner's command) |
 | A kill while the lock has the screen dark (27 Nov) | **a known risk in the README**: on the device the backlight stays off (the home screen stays dark, even on a key) until the Cardputer restarts or `brightness` is written back; no keeper process |
 
+The RG DS Plus port's questions (`docs/rgdsplus-research.md` section 8), answered 29 Nov 2026:
+
+| Choice | Answer |
+| --- | --- |
+| Can meshflash run on the RG DS Plus | **yes, ported**; the flashing and setup packages unchanged |
+| The DS Plus's system | **the stock Anbernic Linux** (not ROCKNIX, KNULLI or GammaOS) |
+| Typing on the DS Plus | **an on-screen keyboard on the lower touchscreen**, used with the stylus |
+| The code | **one app and one repository for both devices**; meshflash tells which one it runs on |
+| Drawing (8.1.1) | **a window on the stock compositor (Weston)** on each panel; the menu keeps running and a crash returns to it; the Wayland client written in meshflash with the standard library and `golang.org/x/sys` only (8.7.1) |
+| Text size (8.1.2) | **Terminus 6×12 at 3×: 56×21 on the top panel**, letters about 3 mm |
+| The bottom panel outside a text box (8.3.1) | **tap buttons for the current screen's keys**, named, plus Enter, Esc and `?`; the full keyboard only while a text box is open |
+| The buttons (8.2.1) | **D-pad moves (Up and Down repeat when held), A Enter, B Esc (on Board it quits), X `?`, L1 and R1 page (Space and `b`)**; the one-letter actions are tap buttons; volume, the stick and Menu do nothing in meshflash; the same on every screen |
+| Confirming a write (8.2.2) | **the Y button or the on-screen `y`, one press**; a held Y answers nothing, as a held `y`; no other button says yes |
+| Quitting (8.2.3) | **B held 3 s, as Esc held on the Cardputer** (a flash or setup under way stopped the safe way at once), **or Select + Start, as Ctrl+C** (it asks first during a flash, quits at once during a setup, and is ignored while locked); Start pressed while Select is down cancels the lock's hold (not the recommendation, which was B held alone) |
+| The lid closed during a flash or setup (8.5.1) | **"Keep the lid open" on Confirm and Flashing, the lid logged in `screen.log`, and after a wake a message that the board may have lost power and how to recover it**; no attempt to hold sleep off |
+| The lock (8.4) | **Select held 3 s**, under the Cardputer's rules: any button wakes it, then Select, then A; both panels dark, each brightness put back on unlock |
+| Where it appears (8.6.1) | **Apps → MeshFlash on the TF1 card**: `Roms/APPS/MeshFlash.sh`, `Roms/APPS/Imgs/MeshFlash.png` and the program in `Roms/APPS/meshflash/` |
+| Where its files go (8.6.3) | **`/root/.config/meshflash` and `/root/.cache/meshflash`** on the ext4 system partition, the same from the menu and over SSH |
+| The device check (8.6.6) | **a read-only script over SSH plus one probe started from Apps**, each printing a summary to paste back; the steps needing the owner's hands run with the owner there |
+| Who runs it | **the Claude session on the T14 runs the read-only check**; anything that writes (the probe, a deploy) only on the owner's go |
+| The other eleven (8.1.3, 8.1.4, 8.2.4, 8.2.5, 8.3.2-8.3.5, 8.6.2, 8.6.4, 8.6.5) | **as recommended**: Terminus built into meshflash (OFL); Swap Screens followed, so the keys stay on the touch panel; the stick ignored; a USB keyboard on the host port works, with a PC US layout; QWERTY with a number row and a symbols page, Enter, Esc, Tab and Backspace always shown; a password's text never on the keyboard, dots on top; a short buzz on each touch key; a panel switched off at start turned on for the run, the touch switch put back on exit; the entry named MeshFlash, its 240×180 icon shown to the owner first (S33); `make deploy-rgds` over SSH as root once the owner has run `ssh-copy-id`; the owner then sets a new root password with `passwd` |
+| Waiting for the device check | which port and cable Help names (8.5.3); a board whose USB chip has no driver, such as CH340 (8.5.2); which battery gauge the status line uses (8.5.4); no CA certificates on the device (8.7.2) |
+
 Decided without asking (technical defaults; the owner can overrule any):
 
 - ESP32 at 115200 baud like the reference (native-USB boards such as the Heltec v4 go at USB speed anyway).
@@ -763,6 +789,21 @@ Each phase ends with a report and a stop.
    (`scripts/device/`), each printing a summary. Who runs which is in 11 (27 Nov): a Claude session on the T14 runs
    the read-only ones, and `make deploy`, `device-tools` and `device-run` on the owner's go; the owner runs every
    `sudo` (`dialout`, `make install-desktop`) and does everything on the LCD and with the boards.
+
+The RG DS Plus port (29 Nov 2026), the same way, one phase at a time (`docs/rgdsplus-research.md` 6.8):
+
+- **DS-0, the device check.** `docs/rgds-ds0.md`: the read-only `make device-check-rgds`, which the Claude session on
+  the T14 runs; on the owner's go, the probe started from Apps (`make device-probe-rgds`); and the steps needing the
+  owner's hands (`make device-hands-rgds STEP=...`: buttons, touch, lid, a board), which the owner runs in their own
+  terminal because they prompt live. Nothing written to the DS Plus but the probe and its output, files under
+  `/tmp/meshflash-ds0/` and, in the touch step alone, the touch switch, put back. Each answer is recorded in
+  `docs/rgdsplus-research.md`, and the four choices waiting for it are asked.
+- **DS-1, backends against fakes.** The Wayland client and a fake compositor, the evdev readers (gamepad, touch, the
+  power key and lid), the bottom panel's keys and keyboard, device detection, the battery and folders; goldens at
+  56×21; this spec made to say what differs on the DS Plus.
+- **DS-2, packaging and the PC demo.** The launch script, the icon (shown first), `make deploy-rgds`, a zip for the
+  card; the demo drawing both panels into files.
+- **DS-3, on the device with the owner.** First drawing on the real Weston, then touch, then a real board.
 
 ## Changes to this spec
 
@@ -866,3 +907,6 @@ Each phase ends with a report and a stop.
   and unlocks, and an Esc hold while dark ends meshflash with the home screen lit; a `kill -9` while dark leaves the
   light off, which the README now gives as a known risk (11's lock's look row and Phase 3 table; `docs/phase3.md` step
   7 gains the two checks).
+- 29 Nov 2026: the RG DS Plus port. The owner's answers are a new table in 11 (quitting is B held or Select + Start,
+  not the recommendation), and its phases DS-0 to DS-3 are in 12. `docs/rgdsplus-research.md` is the research, and
+  the intro says that the other sections still describe the CardputerZero alone until DS-1.

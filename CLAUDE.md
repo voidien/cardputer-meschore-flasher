@@ -6,6 +6,10 @@ protocol detail, with a source for each fact. The CardputerZero app kit (`~/Proj
 PC; `/home/user/cardputer-app-kit` in the cloud session) holds the standards this app meets (`docs/standards.md`,
 S1–S38), the guide (`docs/making-apps.md`) and the device facts (`docs/device.md`).
 
+It is being ported to the owner's Anbernic RG DS Plus too (stock Anbernic Linux, two 1024×768 panels with touch on
+the lower one, a gamepad, a lid): `docs/rgdsplus-research.md` is that research, `SPEC.md` §11 has the owner's answers
+for it and §12 its phases, DS-0 to DS-3. One app and one repository serve both devices.
+
 ## Ask first
 
 - The owner wants clarifying questions, not guesses: multiple choice, the recommended option first, before any choice
@@ -42,9 +46,15 @@ set to a throwaway folder. The demo refuses any `--framebuffer` that isn't a reg
 
 - **Never draw on the real LCD unless the owner is watching**: test `--screen` with `--framebuffer <a file>`.
 - **Never touch a real board** except in the device phase with the owner watching.
-- **Anything needing sudo on the device is the owner's to run.**
+- **Anything needing sudo on the device is the owner's to run.** On the RG DS Plus everything runs as root, so the
+  same goes for changing its system: passwords, SSH keys, `/etc`, the menu's own files.
+- **On the RG DS Plus, never draw on a panel or connect to its Weston socket unless the owner is watching**, and
+  never write `/sys/class/anbernic_misc` or a backlight except in a step the runbook names, putting it back. The
+  Claude session on the T14 runs `make device-check-rgds` (read-only) itself, anything that writes (the probe, a
+  deploy) only on the owner's go, and leaves the hands-on steps to the owner (owner's answer, 29 Nov 2026).
 - **Tests never touch the network or a real serial port**: fakes (`serialport.Fake`, `httptest`) and recorded
-  fixtures only, in virtual time (`serialport.VirtualClock`), never real sleeps.
+  fixtures only, in virtual time (`serialport.VirtualClock`), never real sleeps. They never write a real
+  `/sys/class/anbernic_misc` or backlight, and never connect to a real Wayland socket.
 - **Never store or log a password.** The admin password is sent to the node and dropped; it never reaches
   `screen.log`, a draft, a test golden or a progress message.
 - **Never write anything the catalog lists besides the firmware**: no nRF52 `erase` formatter, no `bootloader` file,
