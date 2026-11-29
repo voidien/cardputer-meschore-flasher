@@ -5,6 +5,9 @@ new Claude Code session on the owner's T14, opened in this folder, with no copy 
 The owner may read it too. The cloud session could never reach the T14 or the CardputerZero. You can, but only as far
 as the owner allows (section 3). Until they answer, `SPEC.md` and `docs/phase3.md` stand: the owner runs every command.
 
+Since then (29 Nov 2026): Phase 3 passed on the device, and the owner chose to port meshflash to their Anbernic RG DS
+Plus. Section 10 says where that stands and what your next job is.
+
 ## 1. Start here
 
 Read in this order:
@@ -313,3 +316,33 @@ package's `doc.go` and `docs/meshcore-flashing.md`. Add a line under SPEC's "Cha
 - **Without the research folder**, the full-size sample tests skip: `samples_test.go` in `internal/catalog`,
   `internal/esp`, `internal/nodecli` and `internal/nrfdfu`, and `internal/usbid`'s table and scan checks, all gated on
   `MESHFLASH_SAMPLES`. `make test` passes without them.
+
+## 10. The RG DS Plus port (29 Nov 2026)
+
+The owner reports that Phase 3 passed in your session and the Cardputer flashes real boards. If the records of
+`docs/phase3.md` steps 8 and 9 aren't pushed, push them first: the branch's last record is step 7 (c3f9966).
+
+The owner then chose to port meshflash to their Anbernic RG DS Plus, as one app for both devices:
+- the stock Anbernic Linux;
+- an on-screen keyboard on the lower touchscreen;
+- a window on the stock Weston on each panel;
+- the gamepad mapped as `SPEC.md` §11's new table says.
+
+Read:
+- `SPEC.md` §11, the table "The RG DS Plus port's questions";
+- §12, the phases DS-0 to DS-3;
+- `docs/rgdsplus-research.md`: every fact with its source and label; section 7 is the device check, section 8 the
+  choices;
+- `docs/rgds-ds0.md`: DS-0's runbook.
+
+Your next job is DS-0, the device check, in the runbook's order:
+- **What you run yourself.** `make device-check-rgds RGDS=root@<address>` is read-only, and you run it once the
+  owner has installed their SSH key (`ssh-copy-id`, password `root`, theirs to type).
+- **What runs only on the owner's go.** `make device-probe-rgds`, which installs, holds, releases or removes the
+  Apps probe.
+- **What the owner runs.** The `make device-hands-rgds STEP=...` steps, in their own terminal, because they prompt
+  live. You read what each saves under `dist/rgds-ds0/`.
+
+Record each check's answer in `docs/rgdsplus-research.md`: change the labels of the facts it settles, and commit.
+Then ask the four choices that wait for it (research 8.5.2, 8.5.3, 8.5.4 and 8.7.2) with AskUserQuestion, report,
+and stop before DS-1.

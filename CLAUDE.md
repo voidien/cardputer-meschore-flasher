@@ -36,6 +36,10 @@ make device-shot   # a picture of the real LCD and its text, while MeshFlash is 
 make device-mem    # VmHWM and VmRSS of a running meshflash (S9), just before quitting it
 make device-logs   # screen.log, config.json, drafts.json and keyrate.txt from the device
 make device-tools  # copies keyrate.py to ~/meshflash-check/ on the device, for the CLI app (on the owner's go)
+make device-check-rgds RGDS=root@<address>  # DS-0 (docs/rgds-ds0.md): read-only facts from the RG DS Plus
+make device-probe-rgds RGDS=...  # ACTION=install|remove|hold|release: the Apps probe; only on the owner's go
+make device-hands-rgds RGDS=... STEP=...  # the owner's, in their own terminal: buttons, touch, lid, board...
+make test-rgds     # the DS-0 scripts' tests, on a fake DS Plus tree (no network, no device)
 ```
 
 The PC run into a file (no LCD): `dist/meshflash-demo --screen --framebuffer <file> --framebuffer-sys <folder with
