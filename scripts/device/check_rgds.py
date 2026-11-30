@@ -17,12 +17,15 @@ already mounted), and for what DS-1 needs beside them (an RG DS told from a DS+,
 - files under /proc and /sys: the device tree's model, compatible, key codes (big-endian linux,code), backlight
   phandles and touch size; /proc/config.gz (through gzip); modules; DRM connectors and their modes; framebuffers;
   backlights; /sys/class/anbernic_misc's switches (read, never written); input devices and their capability bitmaps;
-  power supplies; /sys/power (never wakeup_count, whose read can block); the RTC; mounts; processes, their command
-  lines and where their open files lead (readlink of /proc/<pid>/fd: no device is ever opened), and Weston's
-  environment (allowlisted names with values, the rest by name);
-- text files: version.ini, the Weston, profile, launcher and sshd files section 7 names, Weston's log, the
-  gamecontroller files, the CA bundles and the two certificate folders as Go reads them (PEM certificates counted,
-  never kept), the probe's output beside the probe (folded into the summary) and
+  power supplies; /sys/power (never wakeup_count, whose read can block); the RTC; mounts; the lstat of the menu's
+  attribute file (/mnt/data/dmenu/dmenu_attr.ini), of dmenu_ln's menu switches (/mnt/vendor/res2.ini, res3.ini,
+  /mnt/mmc/dmenu.bin) and of a community mod's folders (/mnt/mod, /mnt/mmc/anbernic/mod, Apps' mod_set);
+  processes, their command lines and where their open files lead (readlink of /proc/<pid>/fd: no device is ever
+  opened), and Weston's environment (allowlisted names with values, the rest by name);
+- text files: version.ini and board.ini (the model, as cbepx-me's toolkit reads it: C3), the Weston, profile,
+  launcher and sshd files section 7 names, Weston's log, the gamecontroller files, the CA bundles and the two
+  certificate folders as Go reads them (PEM certificates counted, never kept), the probe's output beside the probe
+  (folded into the summary) and
   its files under /tmp/meshflash-ds0; the vendor scripts under /mnt/vendor and /etc/init.d searched for what
   sleeps the device (text files under 1 MB, 20 s at most), then its programs and libraries for the same words as
   bytes (as `grep -rl` would; each under 64 MB, 20 s at most; only the names of those that match are kept); every
@@ -207,9 +210,19 @@ def c1():
         k, _, rest = line.partition(":")
         if k in ("MemTotal", "MemAvailable", "SwapTotal", "CmaTotal"):
             mem[k] = rest.strip()
+    # How cbepx-me's toolkit tells the two models apart (DS-0's desk check, C3; its release 1.1.1, Ports/mod/main.py
+    # and dmenu_attr.py): board.ini's first line, "RGds" or "RGdsplus", and the size of the menu's attribute file
+    # (184 bytes on the DS+, 176 on the RG DS).
+    b, bwhy = text_file("/mnt/vendor/oem/board.ini", 4096)
+    keep("/mnt/vendor/oem/board.ini", b)
     uid = os.getuid()
     pw = passwd_entry(uid)
     return {"model": G["model"], "compatible": G["compatible"], "anbernic_misc": listdir("/sys/class/anbernic_misc"),
+            "board_ini": b, "board_ini_why": bwhy, "dmenu_attr": lstat("/mnt/data/dmenu/dmenu_attr.ini"),
+            # What dmenu_ln picks as the menu (rgdslib.MENU_BINS), and a community mod's folders, by name only:
+            # where this DS+ differs from the stock image.
+            "menu_files": {p: lstat(p) for p in ("/mnt/vendor/res2.ini", "/mnt/vendor/res3.ini", "/mnt/mmc/dmenu.bin")},
+            "mod_dirs": {p: lstat(p) for p in ("/mnt/mod", "/mnt/mmc/anbernic/mod", "/mnt/mmc/Roms/APPS/mod_set")},
             "version_ini": v, "version_ini_why": why, "osrelease": text("/proc/sys/kernel/osrelease"),
             "kversion": text("/proc/sys/kernel/version"), "machine": machine(), "os": pretty,
             "cmdline": text("/proc/cmdline"), "memory": mem, "python": sys.version.split()[0], "uid": uid,
@@ -970,6 +983,20 @@ def s_identity(L, r):
     else:
         L.add("C1 U24", "gate passed: /sys/class/anbernic_misc and rockchip,rk3568, checked before anything else")
     L.add("D3 U24 H15", model_verdict(r)[1])
+    b = c1.get("board_ini")
+    attr = c1.get("dmenu_attr") or {}
+    mf = c1.get("menu_files") or {}
+    has = lambda d, p: "error" not in (d.get(p) or {"error": 1})
+    menu = ("muos2.bin" if has(mf, "/mnt/vendor/res2.ini") else "muos3.bin" if has(mf, "/mnt/vendor/res3.ini") else
+            "/mnt/mmc/dmenu.bin" if has(mf, "/mnt/mmc/dmenu.bin") else "dmenu.bin")
+    md = c1.get("mod_dirs") or {}
+    L.add("C1 C3 L9 U24", "board.ini %s; the menu's dmenu_attr.ini %s; res2.ini %s, res3.ini %s, /mnt/mmc/dmenu.bin "
+          "%s, so dmenu_ln runs %s; mod folders: %s" % (
+              repr(b.strip().splitlines()[0]) if b and b.strip() else "none (%s)" % (c1.get("board_ini_why") or "empty"),
+              "%d bytes" % attr["size"] if "size" in attr else "none (%s)" % attr.get("error", "?"),
+              yn(has(mf, "/mnt/vendor/res2.ini")), yn(has(mf, "/mnt/vendor/res3.ini")),
+              yn(has(mf, "/mnt/mmc/dmenu.bin")), menu,
+              ", ".join(p for p in sorted(md) if has(md, p)) or "none"))
     c2 = r.get("C2") or {}
     disks = c2.get("disks") or []
     bd = c2.get("boot_device")

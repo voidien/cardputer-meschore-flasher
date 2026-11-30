@@ -379,6 +379,10 @@ def build_ds_plus(root, modes=("1024x768", "1024x768"), touch=(1024, 768)):
     t.socket("/var/run/wayland-0")
 
     t.write("/mnt/vendor/oem/version.ini", "[version]\nversion=V1.0\ndate=20260915\nserver=192.168.10.20\n")
+    t.write("/mnt/vendor/oem/board.ini", "RGdsplus\n")
+    t.write("/mnt/data/dmenu/dmenu_attr.ini", b"\0" * 184)
+    t.write("/mnt/vendor/res2.ini", "")
+    t.mkdir("/mnt/mod")
     t.write("/mnt/vendor/bin/bright.dge", b"\x7fELF\x02\x01\x01" + b"\0" * 11 + b"\xb7\x00" + b"\0" * 40, 0o755)
     t.write("/mnt/vendor/bin/dmenu.bin", b"\x7fELF\0\0 echo mem > /sys/power/state \0", 0o755)
     t.write("/mnt/vendor/ctrl/loadapp.sh", "#!/bin/sh\nwhile [ ! -f /tmp/stopAPP.ini ]; do /mnt/vendor/ctrl/dmenu_ln; "
@@ -532,6 +536,8 @@ class DSPlus(Base):
                  "rockchip,rk3568")
         self.has("firmware version=V1.0, date=20260915", "kernel 6.1.141 aarch64", "busybox v1.36.1", "RAM 953 MB")
         self.has("C1 U24 gate passed")
+        self.has("C1 C3 L9 U24 board.ini 'RGdsplus'; the menu's dmenu_attr.ini 184 bytes; res2.ini yes, res3.ini no, "
+                 "/mnt/mmc/dmenu.bin no, so dmenu_ln runs muos2.bin; mod folders: /mnt/mod")
         self.has("D3 U24 H15 an RG DS Plus, not an RG DS")
         self.has("C2 H4 boot_device 1 (the SD card); disks: mmcblk1: no mmcblk0, so no eMMC")
         self.assertEqual(cr.model_verdict(self.r)[0], "ds_plus")
