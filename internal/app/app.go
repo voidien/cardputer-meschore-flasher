@@ -319,7 +319,7 @@ func (p Program) start(f flags, st appStore, log *logWriter, stdin io.Reader, st
 	// nil after a panic Bubble Tea caught, and the screens' Job is still m's.
 	uo := p.uiOptions(flash.New(d), st, cfg, log, so != nil || po != nil)
 	// The device's words (where a board plugs in, its keys, its clock): the DS+'s in a terminal over SSH too, where
-	// the hint names its buttons all the same.
+	// the hint names its buttons all the same (owner away, 30 Nov: a default to confirm, docs/handoff.md 8's item 7).
 	uo.Device = f.device
 	m := ui.New(uo)
 	switch {

@@ -308,6 +308,13 @@ package's `doc.go` and `docs/meshcore-flashing.md`. Add a line under SPEC's "Cha
      U15: TIOCEXCL doesn't stop root, and everything on the DS+ runs as root). Default: not built in DS-1, because it
      would change the Cardputer's flashing too (a port another program already holds would be refused with the
      Busy message) and the owner hasn't chosen it. Other choice: build it for every host, as the research says.
+   - **The hints in a terminal on the DS+** (meshflash run over SSH, not from Apps). Default: as built, the DS+'s
+     words in a terminal too, so the hint line names its buttons ("A choose  X help") and Help lists the buttons,
+     select+start to quit and a held Select to lock, though the keys there come from the PC's keyboard (Enter, ?,
+     Ctrl+C, a held Tab). It came up after the goldens, and changes nothing on the panels. Other choice: in a
+     terminal, the keys' own names on the DS+ as on the Cardputer (its hint and Help's Keys lines), keeping the
+     DS+'s words for where a board plugs in, the clock and a refused port (`uo.Device` and `TerminalKeys` in
+     `internal/app/app.go`).
 
 ## 9. If you got this from the zip
 
@@ -395,7 +402,8 @@ Still open from Phase 3: the records of `docs/phase3.md` steps 8 and 9 are on no
 README's status line still says Phase 3 hasn't run on the Zero. The owner says nothing is broken (the Cardputer
 flashes real boards); only the written notes are missing. `make device-logs` (read-only, the Claude session's to
 run, with the Cardputer on) copies back `screen.log` and `keyrate.txt`, from which most of them can be rebuilt; the
-peak memory needs another flash and `make device-mem`, with the owner.
+peak memory needs another flash and `make device-mem`, with the owner. Tried on 30 Nov at 05:16 UTC: `CardPuter`
+resolves (a Tailscale name), but ssh timed out, so the Cardputer was asleep or off; run it again once it is on.
 
 **DS-1 is done (30 Nov 2026):** the backends against fakes, SPEC saying what differs on the DS+
 (`docs/ds1-design.md` has what was built). The owner was away for its last part: the defaults taken then are 8, item
