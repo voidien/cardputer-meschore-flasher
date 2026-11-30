@@ -259,6 +259,58 @@ func TestDrawPixels(t *testing.T) {
 	}
 }
 
+// The RG DS Plus's top panel: XRGB8888 (blue, green, red, unused) at 1024×768, Terminus 6×12 at 3×: 56×21 cells with
+// 8 and 6 px margins, each font pixel a 3×3 block (SPEC.md 11, 8.1.2).
+func TestScaledXRGB8888(t *testing.T) {
+	geo := Geometry{Width: 1024, Height: 768, Stride: 4096, Format: XRGB8888}
+	fb := &memFB{b: make([]byte, 4096*768)}
+	s, err := NewScaledScreen(fb, geo, testFont(t), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Cols != 56 || s.Rows != 21 || s.left != 8 || s.top != 6 {
+		t.Fatalf("layout %d×%d at (%d, %d), want 56×21 at (8, 6)", s.Cols, s.Rows, s.left, s.top)
+	}
+	if err := s.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Draw(Parse("A\x1b[90mA", s.Cols, s.Rows)); err != nil {
+		t.Fatal(err)
+	}
+	at := func(x, y int) [4]byte {
+		var p [4]byte
+		copy(p[:], fb.b[y*geo.Stride+x*4:])
+		return p
+	}
+	fg, grey, bg := [4]byte{230, 230, 230, 0}, [4]byte{128, 128, 128, 0}, [4]byte{0, 0, 0, 0}
+	x0, y0 := s.left, s.top
+	for _, c := range []struct {
+		x, y int
+		want [4]byte
+		what string
+	}{
+		{x0, y0, fg, "the A's inked column, top left of its block"},
+		{x0 + 2, y0 + 2, fg, "the same font pixel's block, bottom right"},
+		{x0 + 3, y0, bg, "the next font pixel, not inked"},
+		{x0 + 2, y0 + 35, fg, "the A's last font row, its block's last line"},
+		{x0 + 18, y0 + 4, grey, "the grey A in the next cell"},
+		{x0 - 1, y0, bg, "the left margin"},
+		{x0, y0 - 1, bg, "the top margin"},
+		{1023, 767, bg, "the bottom right corner"},
+	} {
+		if got := at(c.x, c.y); got != c.want {
+			t.Errorf("%s at (%d, %d) = %v, want %v", c.what, c.x, c.y, got, c.want)
+		}
+	}
+	if _, err := NewScaledScreen(fb, Geometry{Width: 1024, Height: 768, Stride: 2048, Format: XRGB8888},
+		testFont(t), 3); err == nil {
+		t.Error("a stride too short for 4-byte pixels was accepted")
+	}
+	if _, err := NewScaledScreen(fb, geo, testFont(t), 0); err == nil {
+		t.Error("a scale of 0 was accepted")
+	}
+}
+
 func TestClearBlanksTheWholeScreen(t *testing.T) {
 	fb := &memFB{b: make([]byte, 640*170)}
 	for i := range fb.b {
