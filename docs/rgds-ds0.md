@@ -33,11 +33,11 @@ so a wrong address (the CardputerZero, say) is never touched. Every one runs as 
 What no step ever does: open a serial port (`/dev/ttyACM*`, `ttyUSB*`, `ttyGS*`, `ttyS*`); grab an input device (they
 are only read, so the system goes on seeing every press); write a backlight, `lcdoff`, `lcdswap`, `runapp`,
 `brightness` or any other system file (the touch step's `tpctrl` alone, put back); run `bright.dge`; mount anything;
-clear the kernel log; stop, kill or signal any process (`dmenu.bin`, `weston`, `loadapp.sh`...); touch `/etc`,
-`/root/.ssh` or a password; connect to Weston (except `STEP=weston`, which only lists it); print or save an IP or MAC
-address, a Wi-Fi network name, a USB serial number or the environment beyond the allowlist (`HOME USER LOGNAME PATH PWD
-SHELL TERM LANG LC_* XDG_* WAYLAND_* SDL_* LD_LIBRARY_PATH DISPLAY WESTON_OUTPUT_FLOW`; every other variable by name
-only).
+clear the kernel log; stop, kill or signal any process (the menu, `muos2.bin` or `dmenu.bin`; `weston`,
+`loadapp.sh`...); touch `/etc`, `/root/.ssh` or a password; connect to Weston (except `STEP=weston`, which only lists
+it); print or save an IP or MAC address, a Wi-Fi network name, a USB serial number or the environment beyond the
+allowlist (`HOME USER LOGNAME PATH PWD SHELL TERM LANG LC_* XDG_* WAYLAND_* SDL_* LD_LIBRARY_PATH DISPLAY
+WESTON_OUTPUT_FLOW`; every other variable by name only).
 
 **If the DS+ sleeps or the link drops.** A closed lid sleeps the DS+ (I19), and so may Auto Lock (step 3a.4 can measure
 that). To wake it, open the lid; if it is open already, close it for a moment and open it again (I19: it resumes in
