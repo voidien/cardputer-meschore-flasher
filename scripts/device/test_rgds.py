@@ -3202,6 +3202,32 @@ class FlowsMore(Base):
                       "restarted) (Menu and Return not pressed: nothing about I17)", summary)
         self.assertNotIn("hands signals tells", summary, "neither key was pressed")
 
+    def menu_is(self, comm=None):
+        """The fake DS+'s menu as another of dmenu_ln's programs (comm), or none running."""
+        shutil.rmtree(self.root + "/proc/812")
+        if comm:
+            self.t.proc(1404, comm, ["/mnt/vendor/bin/" + comm], fds=("/dev/input/event5", "/dev/input/event0"))
+
+    def test_buttons_name_muos2_as_the_menu(self):
+        # The owner's DS+ runs muos2.bin as the menu (dmenu_ln, with /mnt/vendor/res2.ini): the same warning as for
+        # dmenu.bin, and Enter alone stops there.
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        self.menu_is("muos2.bin")
+        with mock.patch.object(cr, "collect_press", lambda h, devs, limit=cr.BUTTON_SECS: ([], "skipped")):
+            code, summary, printed = run_flow(self, "buttons", [""])
+        self.assertEqual(code, 2, summary)
+        self.assertIn("the menu running: muos2.bin pid 1404", printed)
+        self.assertIn("The menu (muos2.bin) is running, so each press would also move it.", printed)
+
+    def test_buttons_with_no_menu_running(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        self.menu_is(None)
+        with mock.patch.object(cr, "collect_press", lambda h, devs, limit=cr.BUTTON_SECS: ([], "skipped")):
+            code, summary, printed = run_flow(self, "buttons", [""])
+        self.assertEqual(code, 0, summary)
+        self.assertIn("the menu running: no (none of dmenu.bin, muos2.bin, muos3.bin)", printed)
+        self.assertNotIn("is running, so each press", printed)
+
 
 def frame_bytes(frames, t0=1764410400.0):
     """Event bytes for /dev/input/eventN from frames at the given times, [(t, [(type, code, value), ...])], each

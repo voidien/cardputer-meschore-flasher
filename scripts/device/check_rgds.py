@@ -1943,7 +1943,7 @@ on_signals(A.deadline)
 ctl = Ctl()
 alld = input_devices()
 devs = [d for d in alld if not is_touch(d) and not is_headset(d)]
-out("S", probe=probe_state(), dmenu=running(("dmenu.bin",)), devices=[[d["event"], d["name"]] for d in devs],
+out("S", probe=probe_state(), menu=running(MENU_BINS), devices=[[d["event"], d["name"]] for d in devs],
     skipped=[[d["event"], d["name"]] for d in alld if d not in devs])
 r = {"ok": False, "events": 0}
 fds = {}
@@ -1988,7 +1988,7 @@ try:
             if "quit" in w or "stop" in w:
                 break
             if "check" in w:  # between prompts: is the probe still holding, so the menu isn't reading the presses?
-                out("C", probe=probe_state(), dmenu=running(("dmenu.bin",)))
+                out("C", probe=probe_state(), menu=running(MENU_BINS))
             for fd in ready:
                 info = fds[fd]
                 try:
@@ -2033,7 +2033,7 @@ on_signals(A.deadline, poll=True)  # a signal only sets a flag: nothing can inte
 ctl = Ctl()
 TPCTRL_SAVED = WORK + "/touch-tpctrl.txt"
 touch = [d for d in input_devices() if is_touch(d)]
-out("S", probe=probe_state(), dmenu=running(("dmenu.bin",)), touch=[[d["event"], d["name"]] for d in touch],
+out("S", probe=probe_state(), menu=running(MENU_BINS), touch=[[d["event"], d["name"]] for d in touch],
     misc=misc(), subscreen=running(("subscreen.dge", "subscreen")))
 r = {"ok": False}
 fd, saved = None, None
@@ -2241,7 +2241,7 @@ def alive_pid(pid):
     return str(pid or "").isdigit() and (os.path.exists("/proc/%s" % pid) if FAKE else exists("/proc/%s" % pid))
 
 busy = bool(prev and not prev.get("done") and alive_pid(prev.get("pid")))
-out("S", probe=probe_state(), dmenu=running(("dmenu.bin",)), busy=busy, by_id=by_id(), ttys=serial_ttys(),
+out("S", probe=probe_state(), menu=running(MENU_BINS), busy=busy, by_id=by_id(), ttys=serial_ttys(),
     pwrkey=[[d["event"], d["name"]] for d in input_devices() if "pwrkey" in d["name"].lower()])
 r = {"ok": False}
 try:
@@ -2433,7 +2433,7 @@ def hold_lines():
     p = parse_probe(t) if t else None
     return p["sections"].get("hold") if p and p.get("marked") else None
 
-out("S", probe=probe_state(), dmenu=running(("dmenu.bin",)))
+out("S", probe=probe_state(), menu=running(MENU_BINS))
 r = {"ok": False, "checks": []}
 try:
     if wait_go(ctl):
@@ -2444,7 +2444,7 @@ try:
                 if word == "quit":
                     done = True
                 elif word.startswith("check "):
-                    c = {"label": word[6:], "probe": probe_state(), "dmenu": running(("dmenu.bin",)),
+                    c = {"label": word[6:], "probe": probe_state(), "menu": running(MENU_BINS),
                          "hold": hold_lines()}
                     out("C", **c)
                     r["checks"].append(c)
@@ -2474,7 +2474,7 @@ def reading():
         return {"misc": misc(), "backlights": backlights()}
     return {"supplies": supplies()}
 
-out("S", probe=probe_state(), dmenu=running(("dmenu.bin",)), now=reading())
+out("S", probe=probe_state(), menu=running(MENU_BINS), now=reading())
 r = {"ok": False, "readings": 0}
 try:
     if wait_go(ctl):
@@ -2864,9 +2864,10 @@ def need_probe(h, st, need=None):
                     probe_now(p), how), 2)
 
 
-def dmenu_words(st):
-    d = st.get("dmenu") or []
-    return "dmenu.bin (the menu) running: %s" % (", ".join("pid %d" % p["pid"] for p in d) or "no")
+def menu_words(st):
+    m = st.get("menu") or []
+    return "the menu running: %s" % (", ".join("%s pid %d" % (p["comm"], p["pid"]) for p in m) or
+                                     "no (none of %s)" % ", ".join(rl.MENU_BINS))
 
 
 def dev_label(devs, ev):
@@ -3085,10 +3086,10 @@ def hands_buttons(h):
     need_probe(h, st, PROBE_NEED["buttons"])
     h.say("C19 devices read: %s; not read: %s; %s" % (
         ", ".join("%s %s" % (e, n) for e, n in st.get("devices") or []) or "none",
-        ", ".join("%s %s" % (e, n) for e, n in st.get("skipped") or []) or "none", dmenu_words(st)))
-    if st.get("dmenu"):
-        if h.key("The menu (dmenu.bin) is running, so each press would also move it. Type y and Enter to go on "
-                 "anyway, or Enter to stop here.").strip().lower() != "y":
+        ", ".join("%s %s" % (e, n) for e, n in st.get("skipped") or []) or "none", menu_words(st)))
+    if st.get("menu"):
+        if h.key("The menu (%s) is running, so each press would also move it. Type y and Enter to go on "
+                 "anyway, or Enter to stop here." % ", ".join(p["comm"] for p in st["menu"])).strip().lower() != "y":
             raise Abort("Stopped: the menu was running.", 2)
     h.go("Press Enter here to start. Then press each button I name on the DS+, once. Never Power while the DS+ is "
          "awake: it puts it to sleep.")
@@ -3568,7 +3569,7 @@ def hands_touch(h):
     h.say("C24 touch device %s %s; now tpctrl %s, lcdswap %s, lcdoff %s; %s; the menu's lower-screen helper "
           "(subscreen.dge) running: %s" % (
               st["touch"][0][0], st["touch"][0][1], q(m.get("tpctrl")), q(m.get("lcdswap")), q(m.get("lcdoff")),
-              dmenu_words(st), ", ".join("pid %d" % x["pid"] for x in sub) or "no"))
+              menu_words(st), ", ".join("pid %d" % x["pid"] for x in sub) or "no"))
     h.after = touch_after
     if sub:
         h.tell("The bottom screen shows the menu's helper (subscreen.dge), and with touch on a tap may reach what it "
@@ -3684,7 +3685,7 @@ def hands_signals(h):
     need_probe(h, st, PROBE_NEED["signals"])
     base = len((st.get("probe") or {}).get("signals") or [])
     h.say("C16 before: probe pid %s holding; %d signal line%s so far; %s%s" % (
-        st["probe"].get("pid"), base, "" if base == 1 else "s", dmenu_words(st), ignored_note(st["probe"])))
+        st["probe"].get("pid"), base, "" if base == 1 else "s", menu_words(st), ignored_note(st["probe"])))
     h.go("Press Enter here to start.")
     pid = st["probe"].get("pid")
     for label, words in SIGNAL_ACTIONS:
@@ -3696,7 +3697,7 @@ def hands_signals(h):
         base = len(sig)
         h.say("C16 I17 %s: the probe %s; new signals: %s%s; %s%s" % (
             label, "is still running" if p.get("alive") and p.get("pid") == pid else "ENDED",
-            ", ".join(new) or "none", ignored_note(p), dmenu_words(c), hold_note(c)))
+            ", ".join(new) or "none", ignored_note(p), menu_words(c), hold_note(c)))
         if not (p.get("alive") and p.get("pid") == pid) and label != SIGNAL_ACTIONS[-1][0]:
             t = h.key("For the next one it must be running again: on the DS+, %s, then press Enter here (or type s "
                       "and Enter to stop here)." % APPS_PATH)
@@ -3817,7 +3818,7 @@ def autolock(h):
     h.say("C16 I17 I21 Auto Lock idle (%s untouched, by this PC's clock; Auto Lock set to %s): the probe %s; new "
           "signals: %s%s; %s%s" % (
               span_words(idle), set_to, "is still running" if p.get("alive") and p.get("pid") == pid else probe_now(p),
-              ", ".join(sig) or "none", ignored_note(p), dmenu_words(c), hold_note(c)))
+              ", ".join(sig) or "none", ignored_note(p), menu_words(c), hold_note(c)))
     h.tell(AUTOLOCK_BACK)
 
 
@@ -4255,7 +4256,7 @@ def hands_lid(h):
         h.tell("No rk805 pwrkey input device: the capture keeps the kernel log and the clocks only.")
     h.say("C38 before: serial ports %s; by-id %s; %s" % (
         " ".join(st.get("ttys") or []) or "none (a board on OTG is optional: its antenna on first)",
-        " ".join(st.get("by_id") or {}) or "none", dmenu_words(st)))
+        " ".join(st.get("by_id") or {}) or "none", menu_words(st)))
     h.go("Press Enter here to start the capture: it runs on the DS+ by itself for up to 60 s.")
     beats, started, dropped, ended = [], None, None, False
     while True:

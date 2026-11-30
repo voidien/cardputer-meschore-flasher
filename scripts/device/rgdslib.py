@@ -109,6 +109,10 @@ HOLD = WORK + "/hold"
 GO_WAIT = 1200
 PROBE_PID = WORK + "/probe.pid"
 PROBE_SIGNALS = WORK + "/probe-signals.txt"
+# The menu, as /mnt/vendor/ctrl/dmenu_ln picks it: muos2.bin when /mnt/vendor/res2.ini exists (the owner's DS+, DS-0's
+# check on 30 Nov 2026), muos3.bin for res3.ini, else dmenu.bin (/mnt/mmc's own copy first). The hands steps name
+# whichever runs, so a step at the menu knows its presses also move it.
+MENU_BINS = ("dmenu.bin", "muos2.bin", "muos3.bin")
 
 # Every DS+ program runs with -B: as root, Python would otherwise write __pycache__/*.pyc beside any standard module
 # whose cache is missing or stale (a py-only Buildroot image), and DS-0 writes nothing outside the owner's list.
@@ -887,7 +891,7 @@ def write_tpctrl(value):
 
 def _constants():
     names = ("APPS", "PROBE_SCRIPT", "PROBE_OUT", "PROBE_MARK", "WORK", "HOLD", "PROBE_PID", "PROBE_SIGNALS",
-             "GO_WAIT")
+             "GO_WAIT", "MENU_BINS")
     return "".join("%s = %r\n" % (n, globals()[n]) for n in names)
 
 
