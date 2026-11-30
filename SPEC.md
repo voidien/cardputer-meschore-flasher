@@ -754,6 +754,9 @@ The RG DS Plus port's questions (`docs/rgdsplus-research.md` section 8), answere
 | How Help says to connect a board (8.5.3, 30 Nov, after DS-0) | **the port marked OTG, with a USB-C to USB-C cable or a USB-C to USB-A OTG adapter with the board's own cable**; DS-0 tested the USB-C cable alone, and the DC/USB port doesn't host (not the recommendation, which named only the tested cable) |
 | The battery reading for the status line and the under-30% warning (8.5.4, 30 Nov, after DS-0) | **the lower of the two gauges**: in DS-0 the RK817's (`battery`), 7 to 9 points below the fuel gauge's, which the menu shows |
 | No CA certificates on the device (8.7.2, 30 Nov, after DS-0) | **the system's roots only; with none, a clear error and nothing fetched over HTTPS**, and no new module (DS-0: the DS+ has 140 roots where Go looks; the research's first option, a built-in list, not chosen) |
+| The lid closed, again (8.5.1, 30 Nov, at DS-1's start) | **both panels dark while the lid is shut, each backlight put back as it was when it opens; a flash or setup carries on; `screen.log` notes each close and open**. "Keep the lid open" is dropped from Confirm and Flashing; the message after a sleep (the board may have lost power, and how to recover it) stays, in case the DS+ sleeps anyway. DS-0 found the lid doesn't sleep the DS+ while an Apps program runs (research I19), which replaces the answer of 29 Nov |
+| The Power button while meshflash runs (30 Nov, at DS-1's start) | **a short press locks**, as Select held 3 s does: both panels dark, a flash carries on, any button wakes it, then Select, then A; meshflash never sleeps the DS+ itself (a sleep resets a board on the OTG port, research U22) |
+| Checking the panels' look in DS-1 (30 Nov) | **pictures first**: both panels rendered from the demo into PNGs (fakes only), shown to the owner before their goldens are committed |
 
 Decided without asking (technical defaults; the owner can overrule any):
 
@@ -921,3 +924,5 @@ The RG DS Plus port (29 Nov 2026), the same way, one phase at a time (`docs/rgds
   resort to wake a sleeping DS+, Auto Lock's time asked, no note from the probe) join that row.
 - 30 Nov 2026, DS-0 done: the four choices that waited for the device check (8.5.2, 8.5.3, 8.5.4, 8.7.2) are rows in
   11's RG DS Plus table, in place of the row that listed them; 12's DS-0 says it is done.
+- 30 Nov 2026, DS-1's start: the owner's answers on the lid (panels dark while shut, replacing "Keep the lid open"),
+  the Power button (a short press locks) and checking the panels' look (pictures first) are rows in 11's table.
