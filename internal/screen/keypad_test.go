@@ -50,11 +50,11 @@ func TestKeypadButtons(t *testing.T) {
 	sends(t, k, "esc", "esc")
 
 	k.Show(false, false, "j/k move  x delete  esc back  ? help")
-	if got := strings.Join(keyLabels(k), ","); got != "up,down,x,esc,?,enter" {
+	if got := strings.Join(keyLabels(k), ","); got != "▲,▼,x,esc,?,enter" {
 		t.Errorf("buttons %s", got)
 	}
-	sends(t, k, "up", "up")
-	sends(t, k, "down", "down")
+	sends(t, k, "▲", "up")
+	sends(t, k, "▼", "down")
 
 	// A question: y says yes; the rest, no (Esc, never a yes).
 	k.Show(false, false, "y yes  any other key no")
@@ -86,7 +86,7 @@ func TestKeypadKeyboard(t *testing.T) {
 	if !k.Show(true, false, "enter keep  esc cancel  tab next") {
 		t.Fatal("opening a text box changed nothing")
 	}
-	for _, c := range [][2]string{{"q", "q"}, {"1", "1"}, {"⌫", "backspace"}, {"space", " "}, {"tab", "tab"},
+	for _, c := range [][2]string{{"q", "q"}, {"1", "1"}, {"←", "backspace"}, {"space", " "}, {"tab", "tab"},
 		{"esc", "esc"}, {"enter", "enter"}, {".", "."}} {
 		sends(t, k, c[0], c[1])
 	}

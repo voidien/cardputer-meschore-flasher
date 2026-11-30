@@ -163,8 +163,8 @@ func (k *Keypad) buttons() []padKey {
 		key, word := item[0], item[1]
 		switch key {
 		case "j/k":
-			add("up", word, tea.KeyMsg{Type: tea.KeyUp})
-			add("down", word, tea.KeyMsg{Type: tea.KeyDown})
+			add("▲", word, tea.KeyMsg{Type: tea.KeyUp})
+			add("▼", word, tea.KeyMsg{Type: tea.KeyDown})
 		default:
 			if msg, ok := hintKey(key); ok {
 				add(key, word, msg)
@@ -250,8 +250,8 @@ func (k *Keypad) keyboard() []padKey {
 		for c, ch := range []rune(row) {
 			key := padKey{x: padLeft + c*(kbW+1), y: padTop + r*(keyH+1), w: kbW, h: keyH}
 			switch ch {
-			case '\b':
-				key.top, key.msg = "⌫", tea.KeyMsg{Type: tea.KeyBackspace}
+			case '\b': // Terminus has no ⌫
+				key.top, key.msg = "←", tea.KeyMsg{Type: tea.KeyBackspace}
 			case 0x0e: // Shift: the next letter in capitals, shown on the keys while it is on
 				key.top, key.toggle = "aA", func(k *Keypad) { k.shift = !k.shift }
 			default:
