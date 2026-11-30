@@ -156,7 +156,7 @@ func TestFlags(t *testing.T) {
 		t.Errorf("--help: %v, want flag.ErrHelp", err)
 	}
 	for _, name := range []string{"version", "screen", "screen-test", "font", "framebuffer", "keyboard",
-		"framebuffer-sys", "backlight-sys"} {
+		"framebuffer-sys", "backlight-sys", "wayland", "gamepad", "touch", "power-key", "return"} {
 		if !strings.Contains(help.String(), "-"+name+" ") && !strings.Contains(help.String(), "-"+name+"\n") {
 			t.Errorf("--help doesn't list -%s:\n%s", name, help.String())
 		}

@@ -21,6 +21,9 @@
 //     bounded time, writes how it ended to screen.log and saves a radio the node took.
 //   - The real dependencies are built in one function that refuses to run in a test (realDeps), and the demo build
 //     draws only into a file (check).
+//   - On the RG DS Plus (device.Detect), --screen runs the screens on its two panels (screen.RunPanels, with
+//     PanelOptions.Lock and the DS+'s words); the demo build connects there only to a compositor --wayland names,
+//     never the DS+'s own, and only the release build on the default socket may switch the panels' lights (Real).
 //
 // Phase 2 contract (docs/phase2-design.md): builder E writes the bodies; Program, Env, Fake and Main's signature are
 // fixed.
@@ -88,7 +91,8 @@ type Env struct {
 
 // Main reads the flags (--version, --screen, --screen-test, --font, --framebuffer, --keyboard, --framebuffer-sys, as
 // the kit's, and meshflash's --backlight-sys: with --screen, a backlight folder holding brightness, for testing; ""
-// is the device's own when drawing on /dev/fb0 and none with any other --framebuffer) and runs the program; it exits
+// is the device's own when drawing on /dev/fb0 and none with any other --framebuffer; and the RG DS Plus's --wayland,
+// --gamepad, --touch, --power-key and --return, for testing, each "" for the DS+'s own) and runs the program; it exits
 // with 1 on an error, which it also writes to screen.log. Under --screen it gives screen.Run TabHeld: ui.LockMsg{}
 // (the screen lock's 3 s Tab hold) and the backlight folder; in a terminal it sets ui.Options.TerminalKeys
 // (docs/phase2-design.md 7.1 and 18).
@@ -117,10 +121,11 @@ func (p Program) run(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		fmt.Fprintln(stderr, p.Command+":", err)
 		return 1
 	}
+	f.device = device.Detect("/")
 	if err := p.check(f); err != nil {
 		return fail(err)
 	}
-	if h, ok := homeFor(device.Detect("/"), os.Getenv, userHome); ok {
+	if h, ok := homeFor(f.device, os.Getenv, userHome); ok {
 		os.Setenv("HOME", h)
 	}
 	st, err := store.OpenApp(p.Name)
@@ -149,10 +154,16 @@ func (p Program) run(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	return 0
 }
 
-// flags are the command line.
+// flags are the command line, and the device it runs on.
 type flags struct {
 	version, screen, screenTest                 bool
 	font, framebuffer, keyboard, sys, backlight string
+	// The RG DS Plus's, with --screen there: the compositor's socket and the input devices, each "" for the DS+'s
+	// own (screen.PanelOptions).
+	wayland, gamepad, touch, powerKey, ret string
+	// device isn't a flag: it is the device run detected (device.Detect), which picks the screens' backend and
+	// words; a test sets it.
+	device device.Kind
 }
 
 // parse reads the command line. The flag package writes what's wrong, and the usage, to stderr; -h and --help give
@@ -173,6 +184,18 @@ func (p Program) parse(args []string, stderr io.Writer) (flags, error) {
 		"(virtual_size, bits_per_pixel), for testing")
 	fs.StringVar(&f.backlight, "backlight-sys", "", "with --screen: a backlight folder holding brightness, for testing "+
 		"(default: the LCD's own when drawing on "+screen.DeviceFramebuffer+", none with any other --framebuffer)")
+	fs.StringVar(&f.wayland, "wayland", "", "with --screen on the RG DS Plus: the compositor's socket, for testing "+
+		"(default: $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY, else "+screen.DefaultWayland+")")
+	for _, in := range []struct {
+		v          *string
+		name, what string
+	}{
+		{&f.gamepad, "gamepad", "the gamepad's"}, {&f.touch, "touch", "the touch panel's"},
+		{&f.powerKey, "power-key", "the power key's and the lid's"}, {&f.ret, "return", "the Return button's"},
+	} {
+		fs.StringVar(in.v, in.name, "", "with --screen on the RG DS Plus: where to read "+in.what+" events (a FIFO, "+
+			"for testing; default: the device found by its name)")
+	}
 	if err := fs.Parse(args); err != nil {
 		return f, err
 	}
@@ -190,15 +213,56 @@ func (p Program) parse(args []string, stderr io.Writer) (flags, error) {
 // LCD or any other device: its fake boards must never be mistaken for real ones on the device's screen, and drawing
 // only into a file it never switches the real backlight either (internal/screen switches one under /sys only when
 // drawing on /dev/fb0).
+//
+// On the RG DS Plus, --screen draws in windows on its compositor instead (screen.RunPanels): the demo build connects
+// only to a socket --wayland names, never the DS+'s own (screen.WaylandSocket), so it never draws on its panels and
+// never switches their lights (PanelOptions.Real is never set for it).
 func (p Program) check(f flags) error {
 	if p.Fake == nil || !(f.screen || f.screenTest) {
 		return nil
+	}
+	if f.onPanels() {
+		if f.wayland != "" && !ownSocket(f.wayland) {
+			return nil
+		}
+		return fmt.Errorf("%s connects only to a compositor made for it (--wayland <a socket>), never to the "+
+			"RG DS Plus's own at %s", p.Name, screen.WaylandSocket())
 	}
 	if fi, err := os.Stat(f.framebuffer); err == nil && fi.Mode().IsRegular() {
 		return nil
 	}
 	return fmt.Errorf("%s draws only into a file made for it (--framebuffer <a file>), never on %s", p.Name,
 		f.framebuffer)
+}
+
+// onPanels says the screens draw on the RG DS Plus's two panels: --screen on a detected DS+.
+func (f flags) onPanels() bool { return f.screen && f.device == device.RGDSPlus }
+
+// ownSocket says path is the DS+'s own compositor: the default socket (screen.WaylandSocket, or DefaultWayland
+// itself), by name or as the same file (/var/run is a link to /run).
+func ownSocket(path string) bool {
+	for _, own := range []string{screen.WaylandSocket(), screen.DefaultWayland} {
+		if path == own {
+			return true
+		}
+		a, errA := os.Stat(path)
+		b, errB := os.Stat(own)
+		if errA == nil && errB == nil && os.SameFile(a, b) {
+			return true
+		}
+	}
+	return false
+}
+
+// panelOptions are internal/screen's for the RG DS Plus's panels, with --screen there; nil otherwise. They carry the
+// lock (Select held 3 s, or Power) and the inputs as given. Real, which lets RunPanels switch the panels' lights, is
+// set only for the release build on its default socket: a run against another compositor never touches them.
+func (f flags) panelOptions(log io.Writer, fake bool) *screen.PanelOptions {
+	if !f.onPanels() {
+		return nil
+	}
+	return &screen.PanelOptions{Wayland: f.wayland, Gamepad: f.gamepad, Touch: f.touch, PowerKey: f.powerKey,
+		Return: f.ret, Log: log, Lock: ui.LockMsg{}, Real: !fake && f.wayland == ""}
 }
 
 // screenOptions are internal/screen's, with --screen or --screen-test; nil in a terminal. They carry the screen
@@ -245,13 +309,24 @@ func (p Program) start(f flags, st appStore, log *logWriter, stdin io.Reader, st
 	if err != nil {
 		return err
 	}
-	so := f.screenOptions(log)
+	po := f.panelOptions(log, p.Fake != nil)
+	var so *screen.Options
+	if po == nil {
+		so = f.screenOptions(log)
+	}
 	// m is the model the screens update in place (pointer methods), and the one finish ends: screen.Run gives back
 	// nil after a panic Bubble Tea caught, and the screens' Job is still m's.
-	m := ui.New(p.uiOptions(flash.New(d), st, cfg, log, so != nil))
-	if so != nil {
+	uo := p.uiOptions(flash.New(d), st, cfg, log, so != nil || po != nil)
+	// The device's words (where a board plugs in, its keys, its clock): the DS+'s in a terminal over SSH too, where
+	// the hint names its buttons all the same.
+	uo.Device = f.device
+	m := ui.New(uo)
+	switch {
+	case po != nil:
+		_, err = r.panels(m, *po)
+	case so != nil:
 		_, err = r.lcd(m, *so)
-	} else {
+	default:
 		var hungUp bool
 		if hungUp, err = r.terminal(m, stdin, stdout); hungUp {
 			err = errTerminalClosed
@@ -287,6 +362,8 @@ var _ appStore = (*store.Store)(nil)
 type runners struct {
 	// lcd is screen.Run.
 	lcd func(m tea.Model, o screen.Options) (tea.Model, error)
+	// panels is screen.RunPanels, the RG DS Plus's.
+	panels func(m tea.Model, o screen.PanelOptions) (tea.Model, error)
 	// terminal runs the screens in the terminal; hungUp says the terminal went away (SIGHUP) first.
 	terminal func(m tea.Model, in io.Reader, out io.Writer) (hungUp bool, err error)
 	// stops are the SIGTERMs and SIGINTs absorbSIGTERM catches, for finish once the screens have ended (nil: none).
@@ -295,7 +372,7 @@ type runners struct {
 
 // realRunners are the real ones, with the SIGHUPs absorbSIGHUP catches and the stops absorbSIGTERM catches.
 func realRunners(hups, stops <-chan os.Signal) runners {
-	return runners{lcd: screen.Run, terminal: func(m tea.Model, in io.Reader, out io.Writer) (bool, error) {
+	return runners{lcd: screen.Run, panels: screen.RunPanels, terminal: func(m tea.Model, in io.Reader, out io.Writer) (bool, error) {
 		return inTerminal(m, in, out, hups)
 	}, stops: stops}
 }

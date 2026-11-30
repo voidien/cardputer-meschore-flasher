@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"meshflash/internal/catalog"
+	"meshflash/internal/device"
 	"meshflash/internal/flash"
 	"meshflash/internal/screen"
 	"meshflash/internal/serialport"
@@ -101,8 +102,9 @@ func newLog() (*logWriter, *memLog) {
 
 // shown is what the screens were started with, by recording runners that never draw.
 type shown struct {
-	lcd      *screen.Options // set when they ran on the LCD
-	terminal bool            // set when they ran in the terminal
+	lcd      *screen.Options      // set when they ran on the LCD
+	panels   *screen.PanelOptions // set when they ran on the RG DS Plus's panels
+	terminal bool                 // set when they ran in the terminal
 	model    tea.Model
 }
 
@@ -111,6 +113,10 @@ func (s *shown) runners() runners {
 	return runners{
 		lcd: func(m tea.Model, o screen.Options) (tea.Model, error) {
 			s.lcd, s.model = &o, m
+			return m, nil
+		},
+		panels: func(m tea.Model, o screen.PanelOptions) (tea.Model, error) {
+			s.panels, s.model = &o, m
 			return m, nil
 		},
 		terminal: func(m tea.Model, _ io.Reader, _ io.Writer) (bool, error) {
@@ -123,10 +129,17 @@ func (s *shown) runners() runners {
 // startWith runs start for p with args over a temporary store, the recording runners and a log in memory.
 func startWith(t *testing.T, p Program, args ...string) (*shown, *memLog, error) {
 	t.Helper()
+	return startOn(t, p, device.Other, args...)
+}
+
+// startOn is startWith on the device kind, as run would have detected it.
+func startOn(t *testing.T, p Program, kind device.Kind, args ...string) (*shown, *memLog, error) {
+	t.Helper()
 	f, err := p.parse(args, io.Discard)
 	if err != nil {
 		t.Fatalf("parse(%q): %v", args, err)
 	}
+	f.device = kind
 	log, mem := newLog()
 	s := &shown{}
 	err = p.start(f, tempStore(t), log, strings.NewReader(""), io.Discard, io.Discard, s.runners())

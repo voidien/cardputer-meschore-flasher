@@ -61,12 +61,18 @@ type PanelOptions struct {
 	after  afterFunc
 }
 
+// WaylandSocket is the compositor's socket a PanelOptions with no Wayland connects to:
+// $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY when both are set (an Apps program has them, DS-0's C15), else DefaultWayland.
+func WaylandSocket() string {
+	if d, n := os.Getenv("XDG_RUNTIME_DIR"), os.Getenv("WAYLAND_DISPLAY"); d != "" && n != "" {
+		return filepath.Join(d, n)
+	}
+	return DefaultWayland
+}
+
 func (o *PanelOptions) defaults() {
 	if o.Wayland == "" {
-		o.Wayland = DefaultWayland
-		if d, n := os.Getenv("XDG_RUNTIME_DIR"), os.Getenv("WAYLAND_DISPLAY"); d != "" && n != "" {
-			o.Wayland = filepath.Join(d, n)
-		}
+		o.Wayland = WaylandSocket()
 	}
 	if o.Log == nil {
 		o.Log = io.Discard
