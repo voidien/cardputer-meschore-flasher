@@ -34,7 +34,7 @@ type PanelOptions struct {
 	// Gamepad, Touch, PowerKey and Return (adc-keys) are event devices (FIFOs of events, for testing); "" finds each
 	// by name under InputClass, never by number. A device not found is logged and the rest go on.
 	Gamepad, Touch, PowerKey, Return string
-	Log                      io.Writer
+	Log                              io.Writer
 	// Lock is sent once Select has been held HoldToLock, and on a press of Power: the screen lock (internal/ui's
 	// LockMsg). nil: neither locks.
 	Lock       tea.Msg

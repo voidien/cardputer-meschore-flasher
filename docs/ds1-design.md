@@ -7,7 +7,23 @@ pair, recorded evdev bytes, fake `/sys` trees), in virtual time.
 
 ## The pieces, in build order
 
-Done and committed so far: 1 to 8 (the Wayland client in `internal/screen/wl`, the fake in `wl/wltest`).
+Where it stands (30 Nov 2026): pieces 1 to 10 are done and committed, and so is 12's look check. The owner saw the
+pictures (`MESHFLASH_PICTURES=<folder> go test -run TestPictures ./internal/ui`) and answered: the look as drawn,
+the DS+'s hint line naming its buttons, L1/R1/Select as built, Return as Esc (SPEC.md 11; all built and committed).
+Terminus 6x12 is built in (`internal/screen/builtin.go`, OFL in THIRD_PARTY_NOTICES).
+
+Still to do, in this order:
+
+- **Goldens.** The 56×21 goldens of every screen with the DS+'s words: add {56, 21} to `sizes` in
+  `internal/ui/driver_test.go` and have the driver pass `onDSPlus` at that size, then `go test ./internal/ui -update`
+  and read what changed; text goldens of the keypad's layouts (`internal/screen/testdata`).
+- **Piece 11, wiring** (`internal/app`, `cmd/meshflash`): `--screen` on a detected RG DS Plus runs
+  `screen.RunPanels` with `ui.Options.Device`, `PanelOptions.Lock = ui.LockMsg{}` and `Real` only with the default
+  socket; flags `--wayland`, `--gamepad`, `--touch`, `--power-key`, `--return` (FIFOs, for testing); the demo
+  build never connects to a real socket. The rumble (EVIOCSFF on the gamepad, 8.3.4) is optional.
+- **Piece 13, SPEC.md**: what differs on the DS+ (sections 1, 2, 4, 5, 6.1, 8, 9), with a line under "Changes to
+  this spec"; CHANGELOG and README for DS-1.
+- **The report** at DS-1's end, then stop before DS-2.
 
 1. **Device, battery, folders** (done: `internal/device`, `internal/app/deps.go`). `device.Detect`; the lower of
    the DS+'s two gauges (8.5.4); `HOME=/` from the menu replaced by passwd's home (8.6.3).
