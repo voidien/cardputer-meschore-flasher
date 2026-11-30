@@ -1429,6 +1429,34 @@ class TouchAndButtons(unittest.TestCase):
             "C9 globals: wl_compositor v4, wl_shm v1, xdg_wm_base v3, wl_output v4", "C9 wl_shm formats: AR24 XR24",
             "C9 D6 D8 D10 output 0: DSI-1 at 0,0, 1024x768 60.191 Hz, transform normal"])
 
+    def test_wayland_words_names_from_xdg_output(self):
+        # As wayland-info printed it on the owner's DS+ (Weston 14.0.2): wl_output v3, so the names come from
+        # xdg_output_v1, by the wl_output global's number, listed before the outputs and in another order.
+        t = ("interface: 'zxdg_output_manager_v1',                     version:  2, name:  4\n"
+             "\txdg_output_v1\n\t\toutput: 21\n\t\tname: 'DSI-2'\n\t\tlogical_x: 1024, logical_y: 0\n"
+             "\txdg_output_v1\n\t\toutput: 20\n\t\tname: 'DSI-1'\n\t\tlogical_x: 0, logical_y: 0\n"
+             "interface: 'wl_output',                                  version:  3, name: 20\n"
+             "\tx: 0, y: 0, scale: 1,\n\tsubpixel_orientation: unknown, output_transform: normal,\n\tmode:\n"
+             "\t\twidth: 1024 px, height: 768 px, refresh: 60.199 Hz,\n"
+             "interface: 'wl_output',                                  version:  3, name: 21\n"
+             "\tx: 1024, y: 0, scale: 1,\n\tsubpixel_orientation: unknown, output_transform: normal,\n\tmode:\n"
+             "\t\twidth: 1024 px, height: 768 px, refresh: 60.199 Hz,\n")
+        self.assertEqual(cr.wayland_words(t)[1:], [
+            "C9 D6 D8 D10 output 0: DSI-1 at 0,0, 1024x768 60.199 Hz, transform normal",
+            "C9 D6 D8 D10 output 1: DSI-2 at 1024,0, 1024x768 60.199 Hz, transform normal"])
+
+    def test_stick_answer_is_the_axis_held_longest(self):
+        # The owner's stick up, shortened: ABS_Z (the other axis) crosses half first and flicks, ABS_RX holds.
+        devs = {"event5": {"name": "ANBERNIC-rk3568-keys", "axes": {
+            "2": {"value": 0, "min": -4096, "max": 4096}, "3": {"value": 0, "min": -4096, "max": 4096}}}}
+        evs = [{"e": "event5", "t": t, "y": 3, "c": c, "v": v} for t, c, v in (
+            (0.00, 2, -1268), (0.02, 3, -1656), (0.02, 2, -2108), (0.03, 3, -2694), (0.06, 2, 0), (0.08, 3, -4096),
+            (0.29, 2, -1411), (0.40, 2, -4096), (0.49, 2, 0), (1.20, 2, -4096), (1.42, 2, 0), (1.49, 3, 0))]
+        line, rec = cr.button_answer("stick up", evs, devs, "pressed")
+        self.assertEqual(line, "stick up: ABS_RX 0 -> -4096 (of -4096..4096) on ANBERNIC-rk3568-keys (event5); "
+                               "ABS_Z 0 -> -4096 (of -4096..4096) on ANBERNIC-rk3568-keys (event5)")
+        self.assertEqual(cr.button_verdicts([rec])[-1], "C19 I8 the stick: up ABS_RX-")
+
 
 class HandsPrograms(Base):
     """The hands device programs run here (a Session with --root and --fake) against a fake DS+."""

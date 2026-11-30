@@ -2975,9 +2975,34 @@ def collect_press(h, devs, limit=BUTTON_SECS):
                 answered = time.monotonic()
 
 
+def held_longest(evs, devs):
+    """A stick prompt's answer: on the axis that stayed past half its range longest, the event that first took it
+    there. The first axis past half its range can be the wrong one: DS-0, on the owner's DS+, pushed up, ABS_RX held
+    -4096 for 1.4 s while ABS_Z, the stick's other axis, flicked between 0 and full and crossed half first."""
+    held, since, first = {}, {}, {}
+    for e in evs:
+        if e["y"] != 3:
+            continue
+        k = (e["e"], e["c"])
+        out = off_center(e["v"], axis_of(devs, e)) > 0.5
+        if out and k not in since:
+            since[k] = e["t"]
+            first.setdefault(k, e)
+        elif not out and k in since:
+            held[k] = held.get(k, 0) + e["t"] - since.pop(k)
+    end = evs[-1]["t"] if evs else 0
+    for k, t in since.items():
+        held[k] = held.get(k, 0) + end - t
+    if not held:
+        return None
+    return first[max(held, key=lambda k: (held[k], -first[k]["t"]))]
+
+
 def button_answer(label, evs, devs, how, secs=BUTTON_SECS):
     """One prompt's line, and its record: which device sent which type, code and values."""
     first = next((e for e in evs if is_answer(e, devs)), None)
+    if first and label.startswith("stick "):
+        first = held_longest(evs, devs) or first
     rec = {"label": label, "how": how, "first": [first["e"], first["y"], first["c"], first["v"]] if first else None,
            "events": evs}
     if not evs or not first:
@@ -3001,7 +3026,8 @@ def button_answer(label, evs, devs, how, secs=BUTTON_SECS):
         parts.append("%s on %s (%s)%s" % (key_label(code), dev_label(devs, ev),
                                                  " ".join(str(v) for v in vals if v != 2),
                                                  ", +%d repeats" % reps if reps else ""))
-    for (ev, code), far in axes.items():
+    # The answer's axis first (for a stick prompt, the one held longest), then the others it moved.
+    for (ev, code), far in sorted(axes.items(), key=lambda kv: kv[0] != (first["e"], first["c"])):
         a = axis_of(devs, {"e": ev, "c": code})
         if off_center(far, a) < 0.25:
             continue  # the stick's jitter while something else was pressed
@@ -3936,14 +3962,25 @@ def wayland_words(t):
     each output's name, position, mode and transform."""
     lines = []
     globs, outs, cur, formats, iface = [], [], None, [], None
+    # wl_output before v4 has no name: zxdg_output_manager_v1's xdg_output_v1 lines give it, by the wl_output
+    # global's number ("output: 20", "name: 'DSI-1'"), as wayland-info prints them on the DS+ (Weston 14, v3).
+    xdg, xo = {}, None
     for line in t.splitlines():
-        m = re.search(r"interface: '([\w-]+)',\s*version:\s*(\d+)", line)
+        m = re.search(r"interface: '([\w-]+)',\s*version:\s*(\d+)(?:,\s*name:\s*(\d+))?", line)
         if m:
-            globs.append("%s v%s" % m.groups())
+            globs.append("%s v%s" % m.groups()[:2])
             iface = m.group(1)
-            cur = {} if iface == "wl_output" else None
+            cur = {"global": m.group(3)} if iface == "wl_output" else None
             if cur is not None:
                 outs.append(cur)
+            continue
+        if iface == "zxdg_output_manager_v1":
+            mm = re.search(r"^\s*output: (\d+)", line)
+            if mm:
+                xo = mm.group(1)
+            mm = re.search(r"^\s*name: '([^']*)'", line)
+            if mm and xo:
+                xdg[xo] = mm.group(1)
             continue
         if iface == "wl_shm":  # zwp_linux_dmabuf_v1 lists its formats the same way ("0x... = 'NV12'; ...")
             formats += re.findall(r"= '(\w{3,4})'", line)
@@ -3960,7 +3997,7 @@ def wayland_words(t):
         lines.append("C9 wl_shm formats: %s" % " ".join(dict.fromkeys(formats)))
     for i, o in enumerate(outs):
         lines.append("C9 D6 D8 D10 output %d: %s at %s, %s, transform %s" % (
-            i, o.get("name", ("?",))[0], "%s,%s" % o["xy"] if "xy" in o else "?",
+            i, o["name"][0] if "name" in o else xdg.get(o["global"], "?"), "%s,%s" % o["xy"] if "xy" in o else "?",
             "%sx%s %s Hz" % o["mode"] if "mode" in o else "mode ?", o.get("transform", ("?",))[0]))
     return lines
 
