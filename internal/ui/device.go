@@ -113,7 +113,7 @@ func refused(ttys []string) string {
 
 // clockNote is the setup form's note when this device's clock isn't synchronised.
 func (wd *words) clockNote() string {
-	return "The" + strings.TrimPrefix(wd.host, "the") + "'s clock isn't synchronised: the node's clock won't be set."
+	return wd.hostStart() + "'s clock isn't synchronised: the node's clock won't be set."
 }
 
 // words are this device's.

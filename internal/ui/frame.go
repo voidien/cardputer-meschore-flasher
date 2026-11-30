@@ -129,6 +129,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.after(batteryEvery, frameBatteryTickMsg{})
 	case LockMsg:
 		return m, m.lockNow()
+	case SleptMsg:
+		m.gotSleep(msg.For)
+		return m, nil
 	case lockDarkMsg:
 		return m, m.lockDarken()
 	}
@@ -539,6 +542,9 @@ func (m *Model) View() string {
 		msgLines = wrap(m.confirmText(), w)
 	} else if m.note != "" {
 		msgLines = wrap(m.note, w)
+	}
+	if s := m.sleepLine(); s != "" {
+		msgLines = append(wrap(s, w), msgLines...)
 	}
 	bodyH := max(h-2-len(msgLines), 1)
 	var body []string

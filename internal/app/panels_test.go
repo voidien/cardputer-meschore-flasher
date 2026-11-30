@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"meshflash/internal/device"
 	"meshflash/internal/screen"
@@ -36,6 +37,9 @@ func TestPanelsWiring(t *testing.T) {
 	}
 	if o.Real {
 		t.Error("the demo build's panels may switch the real lights")
+	}
+	if o.Slept == nil || o.Slept(time.Minute) != (ui.SleptMsg{For: time.Minute}) {
+		t.Error("a sleep isn't told to the screens as ui.SleptMsg")
 	}
 	if _, ok := s.model.(*ui.Model); !ok {
 		t.Errorf("the screens are %T, not the *ui.Model the shutdown ends", s.model)

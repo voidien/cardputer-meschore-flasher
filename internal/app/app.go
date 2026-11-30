@@ -255,14 +255,15 @@ func ownSocket(path string) bool {
 }
 
 // panelOptions are internal/screen's for the RG DS Plus's panels, with --screen there; nil otherwise. They carry the
-// lock (Select held 3 s, or Power) and the inputs as given. Real, which lets RunPanels switch the panels' lights, is
+// lock (Select held 3 s, or Power), the message after a sleep (ui.SleptMsg) and the inputs as given. Real, which lets RunPanels switch the panels' lights, is
 // set only for the release build on its default socket: a run against another compositor never touches them.
 func (f flags) panelOptions(log io.Writer, fake bool) *screen.PanelOptions {
 	if !f.onPanels() {
 		return nil
 	}
 	return &screen.PanelOptions{Wayland: f.wayland, Gamepad: f.gamepad, Touch: f.touch, PowerKey: f.powerKey,
-		Return: f.ret, Log: log, Lock: ui.LockMsg{}, Real: !fake && f.wayland == ""}
+		Return: f.ret, Log: log, Lock: ui.LockMsg{}, Real: !fake && f.wayland == "",
+		Slept: func(d time.Duration) tea.Msg { return ui.SleptMsg{For: d} }}
 }
 
 // screenOptions are internal/screen's, with --screen or --screen-test; nil in a terminal. They carry the screen

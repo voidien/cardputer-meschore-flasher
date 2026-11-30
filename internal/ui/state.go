@@ -126,6 +126,8 @@ type Model struct {
 	// clock, for the running step's time between pictures.
 	job       *flash.Job
 	jobSeenAt time.Time
+	// sleep is the last sleep during a flash or setup (sleep.go), shown on that Job's screens.
+	sleep sleepNote
 
 	// The screen lock (lock.go, the frame's): while lock.on every key goes to it and View draws its page.
 	lock lockState
