@@ -181,7 +181,8 @@ and one repository** for the CardputerZero and the RG DS Plus, the app telling w
   No source ties the connector names to the DSI controllers on stock.
   DS-0: Weston names the output at 0,0 DSI-1 and the one at 1024,0 DSI-2 (C9), and the device tree ties the bottom
   panel's backlight to `dsi@fe060000` and the top's to `dsi@fe070000` (C10). Which connector is which controller
-  wasn't read, so DS-1 settles D6 on the panels, with the owner watching (DS-0, 30 Nov 2026).
+  wasn't read: it stays to be read on the device, from which controller each connector hangs on (read-only) or at
+  DS-3's first drawing, with the owner watching (DS-0, 30 Nov 2026).
 - **D7** [likely] Connector names depend on the kernel, so meshflash must never hard-code them. Under mainline
   (nibOS) "`DSI-1` is the bottom (touch) panel, `DSI-2` the top" ([5] "How the DS+ differs"). Under ROCKNIX, DSI-2
   (top) is at 0,0 and DSI-1 (bottom) at 1024,0, and DSI-1 is powered off at idle ([21] follow-up report, "Display,
