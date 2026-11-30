@@ -59,7 +59,9 @@ func padSends(t *testing.T, steps []padStep, then time.Duration) string {
 	return strings.Join(sent, " ")
 }
 
-func padTap(code uint16) []padStep { return []padStep{press(0, code), release(80*time.Millisecond, code)} }
+func padTap(code uint16) []padStep {
+	return []padStep{press(0, code), release(80*time.Millisecond, code)}
+}
 
 func TestPadButtons(t *testing.T) {
 	var steps []padStep
