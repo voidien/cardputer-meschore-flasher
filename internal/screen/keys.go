@@ -1,10 +1,7 @@
 package screen
 
 import (
-	"encoding/binary"
-	"errors"
 	"io"
-	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -141,25 +138,9 @@ const eventSize = 24
 
 // ReadKeyEvents reads input events from r until it fails, calling fn for each key event (type EV_KEY).
 func ReadKeyEvents(r io.Reader, fn func(KeyEvent)) error {
-	buf := make([]byte, eventSize*16)
-	pending := 0
-	for {
-		n, err := r.Read(buf[pending:])
-		pending += n
-		whole := pending / eventSize * eventSize
-		for i := 0; i < whole; i += eventSize {
-			e := buf[i : i+eventSize]
-			if binary.LittleEndian.Uint16(e[16:]) == 1 {
-				fn(KeyEvent{Code: binary.LittleEndian.Uint16(e[18:]), Value: int32(binary.LittleEndian.Uint32(e[20:]))})
-			}
+	return ReadEvents(r, func(e Event) {
+		if e.Type == evKey {
+			fn(KeyEvent{Code: e.Code, Value: e.Value})
 		}
-		pending = copy(buf, buf[whole:pending])
-		if err != nil {
-			// The end of the events, or the device closed because the program is quitting.
-			if errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) {
-				return nil
-			}
-			return err
-		}
-	}
+	})
 }
