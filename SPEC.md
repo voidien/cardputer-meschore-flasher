@@ -757,6 +757,10 @@ The RG DS Plus port's questions (`docs/rgdsplus-research.md` section 8), answere
 | The lid closed, again (8.5.1, 30 Nov, at DS-1's start) | **both panels dark while the lid is shut, each backlight put back as it was when it opens; a flash or setup carries on; `screen.log` notes each close and open**. "Keep the lid open" is dropped from Confirm and Flashing; the message after a sleep (the board may have lost power, and how to recover it) stays, in case the DS+ sleeps anyway. DS-0 found the lid doesn't sleep the DS+ while an Apps program runs (research I19), which replaces the answer of 29 Nov |
 | The Power button while meshflash runs (30 Nov, at DS-1's start) | **a short press locks**, as Select held 3 s does: both panels dark, a flash carries on, any button wakes it, then Select, then A; meshflash never sleeps the DS+ itself (a sleep resets a board on the OTG port, research U22) |
 | Checking the panels' look in DS-1 (30 Nov) | **pictures first**: both panels rendered from the demo into PNGs (fakes only), shown to the owner before their goldens are committed |
+| The panels' look (30 Nov, DS-1's pictures) | **as drawn**: the top panel at 56×21; tap buttons two rows tall, three to a row; the keyboard's keys 72×96 px |
+| The top panel's hint line on the DS+ (30 Nov) | **names the DS+'s buttons**: "A choose  B back  X help", and ▲▼ for the D-pad, R1 and L1 for space and b, Y and select for y and tab; the letter keys as they are. Help and the bottom panel keep the keys' names, Help's first lines saying which button sends which (not the recommendation, which kept the keys' names on the hint line too) |
+| L1, R1 and Select (30 Nov) | **as built**: L1 sends b (a page back), R1 Space (a page on); Select tapped is Tab (the next field), held 3 s the lock |
+| The Return button (30 Nov) | **Esc, as B**: back, and on Board quit; held, nothing more (only B held 3 s quits) |
 
 Decided without asking (technical defaults; the owner can overrule any):
 
@@ -926,3 +930,5 @@ The RG DS Plus port (29 Nov 2026), the same way, one phase at a time (`docs/rgds
   11's RG DS Plus table, in place of the row that listed them; 12's DS-0 says it is done.
 - 30 Nov 2026, DS-1's start: the owner's answers on the lid (panels dark while shut, replacing "Keep the lid open"),
   the Power button (a short press locks) and checking the panels' look (pictures first) are rows in 11's table.
+- 30 Nov 2026, DS-1's pictures: the owner's answers on the panels' look, the hint line's button names, L1, R1 and
+  Select, and the Return button are rows in 11's table.
