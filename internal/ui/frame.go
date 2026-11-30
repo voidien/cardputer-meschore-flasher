@@ -72,7 +72,8 @@ type (
 // New makes the program's model.
 func New(o Options) *Model {
 	m := &Model{backend: o.Backend, store: o.Store, cfg: o.Config, name: o.Name, version: o.Version, log: o.Log,
-		showBattery: o.ShowBattery, terminalKeys: o.TerminalKeys, nowFn: o.Now, afterFn: o.After, waitFn: o.Wait}
+		showBattery: o.ShowBattery, terminalKeys: o.TerminalKeys, device: o.Device, nowFn: o.Now, afterFn: o.After,
+		waitFn: o.Wait}
 	if m.name == "" {
 		m.name = "meshflash"
 	}
@@ -553,6 +554,7 @@ func (m *Model) View() string {
 	if m.confirm != noConfirm {
 		hint = "y yes  any other key no"
 	}
+	m.panelHint = hint
 	if len(body) > bodyH {
 		body = body[:bodyH]
 	}
@@ -579,16 +581,15 @@ func (m *Model) helpLines() (keys, footer []string) {
 	} else {
 		keys = m.screenHelp()
 	}
-	keys = append(keys,
-		"hold tab       lock the screen (3 s); tab then enter unlocks",
-		"Ctrl+C         quit, from anywhere (asks first while flashing; a setup stops where it is)")
+	wd := m.words()
+	keys = append(append(append([]string(nil), wd.buttons...), keys...), wd.lockKey, wd.quitKey)
 	hint := m.scan.Hint
 	if hint == "" {
 		hint = usbid.DialoutHint
 	}
 	footer = []string{
 		"",
-		m.name + " " + m.version + " for CardputerZero",
+		m.name + " " + m.version + " for " + wd.device,
 		"Catalog and files: flasher.meshcore.io, zephcore.meshcore.dev; GitHub when a MeshCore file isn't on the " +
 			"flasher site. A catalog update downloads about 1.5 MB.",
 		"Looks for boards on USB every second, reading only what Linux lists; it opens a port only to ask a board " +
@@ -596,10 +597,12 @@ func (m *Model) helpLines() (keys, footer []string) {
 		"Keeps its settings in ~/.config/" + m.name + " and its catalog, files and screen.log in ~/.cache/" +
 			m.name + ".",
 		"Reads the messenger's radio from ~/.config/mesh/config.json; never writes it.",
-		m.lockHelp(),
-		"Serial ports need the dialout group. Run these once:",
+		wd.lockHelp,
 	}
-	footer = append(footer, strings.Split(hint, "\n")...)
+	if wd.dialout {
+		footer = append(footer, "Serial ports need the dialout group. Run these once:")
+		footer = append(footer, strings.Split(hint, "\n")...)
+	}
 	return keys, footer
 }
 

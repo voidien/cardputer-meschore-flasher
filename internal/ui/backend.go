@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"meshflash/internal/catalog"
+	"meshflash/internal/device"
 	"meshflash/internal/flash"
 	"meshflash/internal/nodecli"
 	"meshflash/internal/store"
@@ -87,6 +88,9 @@ type Options struct {
 	// ShowBattery puts the battery's charge on the status line ("87% ●"): --screen sets it, since the launcher's
 	// bar is frozen while meshflash draws the LCD. The low-battery question on Confirm works either way.
 	ShowBattery bool
+	// Device is the device meshflash runs on, for its words (device.go): device.RGDSPlus's, or the CardputerZero's
+	// for any other (a PC, the CLI app).
+	Device device.Kind
 	// TerminalKeys says the keys come from a terminal (the CLI app: internal/app sets it when not --screen), where a
 	// held key arrives as the same key again and again and its release is never seen: the frame then finds the
 	// screen lock's Tab hold from Tab's repeats, and drops them (lock.go). false under --screen, where

@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"meshflash/internal/catalog"
+	"meshflash/internal/device"
 	"meshflash/internal/flash"
 	"meshflash/internal/store"
 )
@@ -79,6 +80,8 @@ type Model struct {
 	showBattery bool
 	// terminalKeys: the keys come from a terminal, where a held Tab is found from its repeats (lock.go).
 	terminalKeys bool
+	device       device.Kind // its words (device.go)
+	panelHint    string      // the key hint View drew last (Panel)
 	nowFn        func() time.Time
 	afterFn      func(time.Duration, tea.Msg) tea.Cmd
 	waitFn       func(*flash.Job, uint64) tea.Cmd

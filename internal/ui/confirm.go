@@ -326,7 +326,7 @@ func (m *Model) confirmView(w, h int) ([]string, string) {
 		if pr.battery < 0 {
 			add(0, "The battery level can't be read.")
 		} else {
-			add(0, "Battery "+itoa(pr.battery)+"%. Flashing takes about a minute; plug the Zero in if you can.")
+			add(0, "Battery "+itoa(pr.battery)+"%. Flashing takes about a minute; "+m.words().plugCharger)
 		}
 	}
 	gone := !m.listed(m.flow.port)

@@ -431,7 +431,7 @@ func (m *Model) boardView(w, h int) ([]string, string) {
 	case m.scanErr != nil:
 		// The error says why no port shows; "plug a board in" would be a guess.
 	case m.scanned:
-		list = wrap("Plug a LoRa board into the USB-A port.", w)
+		list = wrap(m.words().plugBoard, w)
 	default:
 		list = wrap("Looking for boards…", w)
 	}

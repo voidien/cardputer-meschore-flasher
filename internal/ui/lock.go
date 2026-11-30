@@ -185,9 +185,9 @@ func (m *Model) lockView(w, h int) string {
 			lines[top+i] = center(l, w)
 		}
 	}
-	hint := "Tab then Enter to unlock"
+	hint := m.words().unlock
 	if m.lock.armed {
-		hint = "Enter to unlock"
+		hint = m.words().unlockLast
 	}
 	lines[h-1] = cut(hint, w)
 	return strings.Join(lines, "\n")
@@ -203,16 +203,6 @@ func (m *Model) lockWhat() string {
 		return m.lock.ended
 	}
 	return lockScreenNames[m.screen]
-}
-
-// lockHelp is Help's footer line about the lock: what it does, and that an Esc hold still ends meshflash, locked or
-// not, in the CLI app as on the LCD (the launcher's own hold, which meshflash can't stop: the kit's docs/device.md,
-// "In short", its Keys table and "Apps started from the home screen").
-func (m *Model) lockHelp() string {
-	return "Holding Tab 3 s locks meshflash: every key is then ignored but the unlock (any key wakes the screen, " +
-		"then Tab, then Enter), and a flash or setup carries on. Nothing locks by itself. Holding Esc 3 s still " +
-		"ends meshflash, locked or not (the launcher does that): a flash or setup under way stops the safe way, " +
-		"and screen.log says what the board is left with."
 }
 
 // lockVerbs name what a Job is doing on the lock page.
