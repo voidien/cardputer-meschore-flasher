@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,10 @@ var (
 	ErrBadAnswer = errors.New("the server's answer isn't usable")
 	// ErrDamaged: a saved file no longer matches what was recorded when it was saved.
 	ErrDamaged = errors.New("the saved copy has changed")
+	// ErrNoCertificates: the device has no CA certificates, so no server can be checked and nothing is fetched over
+	// HTTPS (SPEC.md 11, 8.7.2: the system's roots only, no list of meshflash's own).
+	ErrNoCertificates = errors.New("this device has no CA certificates (in /etc/ssl), so meshflash can't check " +
+		"the server and fetches nothing over HTTPS")
 )
 
 // FetchError is a failed request: the URL, the HTTP status when there was one, and why.
@@ -157,12 +162,24 @@ func netError(ctx context.Context, u string, err error) error {
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
 		return &FetchError{URL: u, Err: fmt.Errorf("%w (timed out)", ErrUnreachable)}
 	}
+	var ua x509.UnknownAuthorityError
+	if errors.As(err, &ua) && noSystemRoots() {
+		return &FetchError{URL: u, Err: ErrNoCertificates}
+	}
 	var oe *net.OpError
 	var de *net.DNSError
 	if errors.As(err, &oe) || errors.As(err, &de) {
 		return &FetchError{URL: u, Err: fmt.Errorf("%w (%v)", ErrUnreachable, unwrapURL(err))}
 	}
 	return &FetchError{URL: u, Err: fmt.Errorf("%w: %v", ErrBadAnswer, unwrapURL(err))}
+}
+
+// noSystemRoots says the system has no CA certificates where Go looks for them (crypto/x509 on Linux: the usual
+// bundle files and /etc/ssl/certs; SSL_CERT_FILE and SSL_CERT_DIR), so a server it can't check is the device's lack,
+// not the server's fault. DS-0 found 140 on the DS+; this is for a device left with none. A test replaces it.
+var noSystemRoots = func() bool {
+	pool, err := x509.SystemCertPool()
+	return err != nil || pool.Equal(x509.NewCertPool())
 }
 
 // unwrapURL drops net/http's `Get "https://…":` prefix, since FetchError already names the URL.
