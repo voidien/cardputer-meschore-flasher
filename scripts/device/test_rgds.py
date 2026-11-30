@@ -361,7 +361,8 @@ def build_ds_plus(root, modes=("1024x768", "1024x768"), touch=(1024, 768)):
     t.write("/etc/init.d/S49weston", "#!/bin/sh\nweston --tty=2 --log=/var/log/weston.log &\n", 0o755)
     t.write("/etc/init.d/S50sshd", "#!/bin/sh\n/usr/sbin/sshd\n", 0o755)
     t.write("/etc/init.d/S60launch", "#!/bin/sh\n/mnt/vendor/ctrl/loadapp.sh &\n", 0o755)
-    t.write("/etc/profile.d/myenv.sh", "export WESTON_OUTPUT_FLOW=horizontal\nexport XDG_RUNTIME_DIR=/var/run\n"
+    t.write("/etc/profile.d/myenv.sh", "# export WESTON_OUTPUT_FLOW=vertical\nexport WESTON_OUTPUT_FLOW=horizontal\n"
+                                       "export XDG_RUNTIME_DIR=/var/run\n"
                                        "export MY_API_TOKEN=supersecret123\n")
     t.write("/etc/xdg/weston/weston.ini", "[core]\nidle-time=0\n[shell]\npanel-position=none\n")
     t.write("/etc/ssl/certs/ca-certificates.crt", "".join("-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n"

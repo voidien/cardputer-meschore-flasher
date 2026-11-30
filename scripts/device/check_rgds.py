@@ -325,7 +325,8 @@ def c8():
             keep(f, t)
     flows = []
     for f, t in texts.items():
-        for m in re.finditer(r"WESTON_OUTPUT_FLOW\s*=\s*[\"']?([\w-]+)", t):
+        # Only lines that set it: the DS+'s weston.sh carries "# export WESTON_OUTPUT_FLOW=vertical" too.
+        for m in re.finditer(r"(?m)^[ \t]*(?:export[ \t]+)?WESTON_OUTPUT_FLOW\s*=\s*[\"']?([\w-]+)", t):
             flows.append([f, m.group(1)])
     sockets = {}
     found = glob("/var/run/wayland-*") + glob("/run/wayland-*") + glob("/var/run/0-runtime-dir/wayland-*")
