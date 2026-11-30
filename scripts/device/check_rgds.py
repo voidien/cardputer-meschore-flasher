@@ -539,8 +539,10 @@ def c25():
     keep("/proc/partitions", text("/proc/partitions"))
     return {"mounts": mounts, "free": free, "partlabels": labels}
 
+# A keyword, then whitespace or "=" (sshd_config(5)), then its value. The stock file's prose comment "#
+# PasswordAuthentication.  Depending on your PAM configuration," names a keyword with no value: not a setting.
 SSHD_RX = re.compile(r"\s*(#\s*)?(PermitRootLogin|PasswordAuthentication|PubkeyAuthentication|"
-                     r"KbdInteractiveAuthentication|PermitEmptyPasswords|Port)\b\s*(\S*)")
+                     r"KbdInteractiveAuthentication|PermitEmptyPasswords|Port)(?:\s*=\s*|\s+)(\S+)")
 
 def c26():
     uid = os.getuid()

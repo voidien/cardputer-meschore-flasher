@@ -356,7 +356,8 @@ def build_ds_plus(root, modes=("1024x768", "1024x768"), touch=(1024, 768)):
     t.write("/etc/passwd", passwd)
     t.write("/etc/group", group)
     t.fifo("/etc/shadow")  # SHADOWSECRET would be here: never opened
-    t.write("/etc/ssh/sshd_config", "PermitRootLogin yes\n#PasswordAuthentication yes\n")
+    t.write("/etc/ssh/sshd_config", "PermitRootLogin yes\n#PasswordAuthentication yes\n"
+                                     "# PasswordAuthentication.  Depending on your PAM configuration,\n")
     t.write("/etc/init.d/S49weston", "#!/bin/sh\nweston --tty=2 --log=/var/log/weston.log &\n", 0o755)
     t.write("/etc/init.d/S50sshd", "#!/bin/sh\n/usr/sbin/sshd\n", 0o755)
     t.write("/etc/init.d/S60launch", "#!/bin/sh\n/mnt/vendor/ctrl/loadapp.sh &\n", 0o755)
