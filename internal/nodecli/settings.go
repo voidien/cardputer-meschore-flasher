@@ -159,6 +159,9 @@ type Settings struct {
 	// ClockSynced says the Zero's clock is synchronised (NTP), so setup may set the node's clock from it. Without it
 	// the clock isn't touched: on a board with an RTC a wrong time in the future survives reboots (7.6).
 	ClockSynced bool
+	// Host is how the clock's step names the device meshflash runs on ("the DS+"); empty is "the Zero", the
+	// CardputerZero. It isn't sent.
+	Host string
 	// Device is the catalog's name for the board ("UnitEng Station G2"), when the owner picked one; with Info.Board
 	// it sets the TX power limit. It isn't sent.
 	Device string

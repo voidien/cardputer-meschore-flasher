@@ -385,7 +385,8 @@ func (m *Model) portLines(p flash.Port, selected bool, w int) []string {
 }
 
 // dialoutShown says the Board shows the dialout commands: a probe was refused the port, or no probe has opened one
-// yet and this process isn't in the group (design 9.1).
+// yet and this process isn't in the group (design 9.1). The guess is only the Cardputer's: the RG DS Plus runs
+// meshflash as root, which needs no group.
 func (m *Model) dialoutShown() bool {
 	for _, n := range m.board.nodes {
 		if n.Problem == flash.NoPermission {
@@ -393,11 +394,21 @@ func (m *Model) dialoutShown() bool {
 		}
 	}
 	// A scan that failed says nothing about the group: its Dialout is only the zero value.
-	return m.scanned && m.scanErr == nil && !m.board.opened && !m.scan.Dialout
+	return !m.words().refusedAsRoot && m.scanned && m.scanErr == nil && !m.board.opened && !m.scan.Dialout
 }
 
-// dialoutLines are the block that says how to get the permission, each command on its own line (SPEC.md 9.3).
+// dialoutLines are the block that says how to get the permission, each command on its own line (SPEC.md 9.3), or
+// on a device with no group to join, that Linux refused the port.
 func (m *Model) dialoutLines(w int) []string {
+	if m.words().refusedAsRoot {
+		var ttys []string
+		for _, p := range m.scan.Ports {
+			if m.board.nodes[portKey(p)].Problem == flash.NoPermission {
+				ttys = append(ttys, p.Name)
+			}
+		}
+		return wrap(refused(ttys), w)
+	}
 	hint := m.scan.Hint
 	if hint == "" {
 		hint = usbid.DialoutHint

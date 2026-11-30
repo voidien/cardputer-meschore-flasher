@@ -139,10 +139,14 @@ func Plan(s Settings, info Info) ([]Step, error) {
 	add := func(st Step) { steps = append(steps, st) }
 	skip := func(display string) { add(Step{Display: display}) }
 
+	host := s.Host
+	if host == "" {
+		host = "the Zero"
+	}
 	if s.ClockSynced {
-		add(Step{Command: "time", Expect: Expect{kind: expectClock}, Display: "Clock: set to the Zero's time"})
+		add(Step{Command: "time", Expect: Expect{kind: expectClock}, Display: "Clock: set to " + host + "'s time"})
 	} else {
-		skip("Clock: not set (the Zero's clock isn't synchronised)")
+		skip("Clock: not set (" + host + "'s clock isn't synchronised)")
 	}
 	add(Step{Command: "set name " + s.Name, Expect: exact("OK"), Display: "Name: " + s.Name})
 	add(Step{Command: "set radio " + s.Radio.Arg(), Expect: exact("OK - reboot to apply"), Display: "Radio: " + s.Radio.Display()})

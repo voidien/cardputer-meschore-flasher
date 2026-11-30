@@ -241,6 +241,17 @@ func TestPlanCommands(t *testing.T) {
 	if steps[0].Command != "" || steps[0].Display != "Clock: not set (the Zero's clock isn't synchronised)" {
 		t.Errorf("clock step %q %q", steps[0].Command, steps[0].Display)
 	}
+	// The clock's step names the device meshflash runs on, when it isn't the Zero.
+	s.Host = "the DS+"
+	steps, _ = Plan(s, Info{Version: v, Role: RoleRoomServer})
+	if steps[0].Display != "Clock: not set (the DS+'s clock isn't synchronised)" {
+		t.Errorf("clock step on the DS+ %q", steps[0].Display)
+	}
+	s.ClockSynced = true
+	steps, _ = Plan(s, Info{Version: v, Role: RoleRoomServer})
+	if steps[0].Command != "time" || steps[0].Display != "Clock: set to the DS+'s time" {
+		t.Errorf("clock step on the DS+ %q %q", steps[0].Command, steps[0].Display)
+	}
 }
 
 // Every bandwidth the radios take is sent exactly as the list writes it, and frequencies cleanly.

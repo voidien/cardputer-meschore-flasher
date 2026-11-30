@@ -286,6 +286,23 @@ package's `doc.go` and `docs/meshcore-flashing.md`. Add a line under SPEC's "Cha
    - Left as they are: a wait like "15 s." can wrap between the number and the "s"; only Setup has a test for a
      crash mid-job.
    - Only the first item is in the repository. The rest were in the report given in chat.
+7. **Decided while the owner was away (30 Nov 2026, DS-1): each a default to confirm or change.** The questions came
+   up reading the 56×21 goldens; the owner couldn't be asked, so each took the safest default that is easy to undo.
+   - **The DS+'s clock words.** Default: "The DS+'s clock isn't synchronised: the node's clock won't be set." and
+     "Clock: set to the DS+'s time" (`words.host` in `internal/ui/device.go`, `nodecli.Settings.Host`); the Zero's
+     are unchanged. Other choices: "the RG DS Plus's"; "this device's" on both (changes the Cardputer's text).
+   - **A port Linux refuses on the DS+** (it runs meshflash as root, so this shouldn't happen). Default: "Linux
+     refused meshflash ttyACM0, though meshflash runs as root.", with no dialout commands, on the Board and in
+     Setup; the scan's guess about the dialout group shows nothing there. Other choices: add "unplug the board, plug
+     it in again, then press s on the Board again"; keep the Cardputer's dialout block, which names `void`.
+   - **The messenger's file on the DS+.** Default: as on the Zero (Help's "Reads the messenger's radio from
+     ~/.config/mesh/config.json" line stays, and Setup reads the file if one is ever there), because it changes
+     nothing. The recommended choice was to drop the line on the DS+ and never look for the file there, since no
+     messenger runs on it.
+   - **The message after a sleep** (SPEC §11, "The lid closed, again": it stays, but where it shows wasn't asked).
+     Default: only when a flash or setup was under way, a note on Flashing or Setup and on its Result, plus a
+     `screen.log` line; a sleep while idle is only logged. meshflash notices a sleep when `CLOCK_BOOTTIME` runs
+     ahead of `CLOCK_MONOTONIC`. Other choices: the note on any screen after any sleep; `screen.log` only.
 
 ## 9. If you got this from the zip
 

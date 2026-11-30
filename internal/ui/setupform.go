@@ -230,7 +230,7 @@ func (m *Model) setupSettings() (nodecli.Settings, [setupRowCount]string) {
 	var set nodecli.Settings
 	var probs [setupRowCount]string
 	set.Name = s.setupText(setupName)
-	set.Device, set.ClockSynced = s.device, s.synced
+	set.Device, set.ClockSynced, set.Host = s.device, s.synced, m.words().host
 
 	// Each radio row is checked alone, on a radio good in every other part, so its problem lands under it.
 	radioRow := func(r setupRow, parsed bool, missing string, vary func(*nodecli.Radio)) {
@@ -425,7 +425,7 @@ func (m *Model) setupFormView(w, h int) ([]string, string) {
 		note(s.messengerNote)
 	}
 	if !s.synced {
-		note("The Zero's clock isn't synchronised: the node's clock won't be set.")
+		note(m.words().clockNote())
 	}
 	from, to := 0, 0
 	rows := m.setupFormRows()

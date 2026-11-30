@@ -444,6 +444,9 @@ func (m *Model) setupReadProblem() []string {
 		return []string{"It's in its bootloader: flash it first, or press its reset button once to start its " +
 			"firmware."}
 	case flash.NoPermission:
+		if m.words().refusedAsRoot {
+			return []string{refused([]string{n.Port.Name})}
+		}
 		hint := m.scan.Hint
 		if hint == "" {
 			hint = usbid.DialoutHint

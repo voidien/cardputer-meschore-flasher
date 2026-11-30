@@ -20,7 +20,11 @@ type words struct {
 	unlockLast  string // and after it
 	lockHelp    string // Help's footer paragraph on the lock
 	dialout     bool   // Help's footer gives the dialout commands (a device whose user may lack the group)
-	buttons     []string
+	// refusedAsRoot: a port Linux refused is said plainly (refused), with no dialout commands: no group to join.
+	refusedAsRoot bool
+	// host names the device in a sentence: "the Zero's clock" (Settings.Host, the setup form's clock note).
+	host    string
+	buttons []string
 	// buttonHint: the hint line names the device's buttons for the keys they send (buttonHint).
 	buttonHint bool
 }
@@ -66,6 +70,7 @@ var cardputerWords = words{
 		"ends meshflash, locked or not (the launcher does that): a flash or setup under way stops the safe way, " +
 		"and screen.log says what the board is left with.",
 	dialout: true,
+	host:    "the Zero",
 }
 
 // dsPlusWords are the RG DS Plus's: SPEC.md 11's answers (8.2.1 to 8.2.3, 8.5.3, the lid and Power of 30 Nov). It
@@ -96,6 +101,19 @@ var dsPlusWords = words{
 		"bottom screen  the other keys: tap one, or type in a text box",
 	},
 	buttonHint: true,
+	// Owner away (30 Nov): the default taken for docs/handoff.md 8's item 7, questions 1 and 2.
+	refusedAsRoot: true,
+	host:          "the DS+",
+}
+
+// refused is what the Board and Setup say, where refusedAsRoot, for the ports Linux refused ("ttyACM0").
+func refused(ttys []string) string {
+	return "Linux refused meshflash " + strings.Join(ttys, " and ") + ", though meshflash runs as root."
+}
+
+// clockNote is the setup form's note when this device's clock isn't synchronised.
+func (wd *words) clockNote() string {
+	return "The" + strings.TrimPrefix(wd.host, "the") + "'s clock isn't synchronised: the node's clock won't be set."
 }
 
 // words are this device's.
