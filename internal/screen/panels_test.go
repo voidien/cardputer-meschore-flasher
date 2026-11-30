@@ -38,6 +38,8 @@ func (m *panelModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case lockTestMsg:
 		m.got = append(m.got, "LOCK")
 		m.dark = true
+	case sleptTestMsg:
+		m.got = append(m.got, "SLEPT-"+time.Duration(msg).String())
 	}
 	return m, nil
 }
@@ -75,7 +77,12 @@ type panelRig struct {
 	logMu                 sync.Mutex
 }
 
-func newPanelRig(t *testing.T) *panelRig {
+// sleptTestMsg is what the rig's PanelOptions.Slept sends.
+type sleptTestMsg time.Duration
+
+// newPanelRig starts RunPanels; opts change its options first. Its clocks never sleep unless a test's opts give
+// clocks that do, so a real suspend of the machine running the tests tells the model nothing.
+func newPanelRig(t *testing.T, opts ...func(*PanelOptions)) *panelRig {
 	t.Helper()
 	fake, sock := wltest.New(t, wltest.DSPlus)
 	conn, err := wl.NewConn(sock)
@@ -90,7 +97,11 @@ func newPanelRig(t *testing.T) *panelRig {
 		inputs[name], *w = pr, pw
 	}
 	o := PanelOptions{Log: lockedWriter{r}, Lock: lockTestMsg{}, SwapFile: "/nonexistent", conn: conn,
-		inputs: inputs, lights: [2]Backlight{r.lights[0], r.lights[1]}}
+		inputs: inputs, lights: [2]Backlight{r.lights[0], r.lights[1]},
+		clocks: func() (time.Duration, time.Duration) { return time.Hour, time.Hour }}
+	for _, f := range opts {
+		f(&o)
+	}
 	go func() {
 		_, err := RunPanels(r.model, o)
 		r.done <- err
@@ -273,5 +284,35 @@ func TestPickPanels(t *testing.T) {
 	}
 	if top, bot := pickPanels([]*wl.Output{a, b}, true); top != b || bot != a {
 		t.Error("swapped: the second output should be the top")
+	}
+}
+
+// After a sleep the model is told how long it was (PanelOptions.Slept), and screen.log says so.
+func TestRunPanelsSleep(t *testing.T) {
+	vt := &virtualTimers{}
+	c := &fakeClocks{boot: time.Hour, mono: time.Minute}
+	r := newPanelRig(t, func(o *PanelOptions) {
+		o.after, o.clocks = vt.after, c.read
+		o.Slept = func(d time.Duration) tea.Msg { return sleptTestMsg(d) }
+	})
+	r.until("the first picture", func() bool { return r.shows("DSI-1", picture(t, TopScale, topView("got: "))) })
+	c.sleep(2*time.Minute + 10*time.Second)
+	c.awake(vt, sleepEvery)
+	r.until("the sleep told", func() bool {
+		return r.shows("DSI-1", picture(t, TopScale, topView("got: SLEPT-2m10s")))
+	})
+	r.send(r.gamepad, Event{Type: evKey, Code: padX, Value: 1}, syn())
+	select {
+	case err := <-r.done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunPanels didn't end on the model's quit")
+	}
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
+	if s := r.log.String(); !strings.Contains(s, "sleep: the DS+ was asleep for 2m10s") {
+		t.Errorf("the log: %s", s)
 	}
 }

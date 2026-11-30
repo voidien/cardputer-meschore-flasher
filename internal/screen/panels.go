@@ -52,6 +52,9 @@ type PanelOptions struct {
 	Real bool
 	// Rumble, when set, is a short buzz on each key tapped on the bottom panel (8.3.4).
 	Rumble func()
+	// Slept, when set, is the message sent to the model after the DS+ has been asleep, with how long (watchSleep):
+	// internal/ui's SleptMsg. The sleep is logged either way.
+	Slept func(time.Duration) tea.Msg
 
 	// For this package's tests: a connection to a fake compositor, readers in place of the devices, fake lights,
 	// and a virtual clock for the holds and repeats.
@@ -59,6 +62,7 @@ type PanelOptions struct {
 	inputs map[string]io.ReadCloser // "gamepad", "touch", "power"
 	lights [2]Backlight
 	after  afterFunc
+	clocks func() (boot, mono time.Duration)
 }
 
 // WaylandSocket is the compositor's socket a PanelOptions with no Wayland connects to:
@@ -188,6 +192,19 @@ func RunPanels(m tea.Model, o PanelOptions) (tea.Model, error) {
 
 	pad := &Pad{Send: p.Send, Quit: p.Quit, Lock: o.Lock, QuitHold: o.HoldToQuit, LockHold: o.HoldToLock,
 		after: o.after}
+	clocks, after := o.clocks, o.after
+	if clocks == nil {
+		clocks = systemClocks
+	}
+	if after == nil {
+		after = realAfter
+	}
+	defer watchSleep(clocks, after, func(d time.Duration) {
+		fmt.Fprintf(o.Log, "sleep: the DS+ was asleep for %v\n", d.Round(time.Second))
+		if o.Slept != nil {
+			p.Send(o.Slept(d))
+		}
+	})()
 	power := PowerKey{Lid: pn.lid, Power: func() {
 		if o.Lock != nil {
 			p.Send(o.Lock)
