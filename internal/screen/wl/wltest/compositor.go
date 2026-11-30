@@ -5,10 +5,12 @@
 package wltest
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"sync"
+	"syscall"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -169,9 +171,12 @@ func (c *Compositor) Close() {
 	}
 }
 
+// Wait waits until the client has closed its end and every request it sent has been handled.
+func (c *Compositor) Wait() { <-c.done }
+
 func (c *Compositor) send(m wl.Message) {
-	if _, err := c.sock.Write(m.Bytes()); err != nil {
-		c.log("send: %v", err)
+	if _, err := c.sock.Write(m.Bytes()); err != nil && !errors.Is(err, syscall.EPIPE) {
+		c.log("send: %v", err) // a client gone (EPIPE) is how every run ends
 	}
 }
 

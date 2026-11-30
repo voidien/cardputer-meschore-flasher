@@ -139,10 +139,19 @@ func Run(m tea.Model, o Options) (tea.Model, error) {
 	return Unwrap(final), err
 }
 
-// frame is one View for the screen, and whether the model wants the screen dark.
+// frame is one View for the screen, whether the model wants the screen dark, and, for the RG DS Plus's bottom panel,
+// what the model says it should show (Paneled).
 type frame struct {
-	view string
-	dark bool
+	view             string
+	dark             bool
+	typing, password bool
+	hint             string
+}
+
+// Paneled is a model that tells the RG DS Plus's bottom panel what to show, asked after each View as Dark is:
+// whether a text box has the keys, whether it holds a password, and the key hint drawn (internal/ui's Panel).
+type Paneled interface {
+	Panel() (typing, password bool, hint string)
 }
 
 // draw shows each frame until frames is closed. The first dark one draws the screen black and turns the light off;
@@ -339,6 +348,9 @@ func (t tap) View() string {
 	f := frame{view: v}
 	if d, ok := t.Model.(Dimmable); ok {
 		f.dark = d.Dark()
+	}
+	if p, ok := t.Model.(Paneled); ok {
+		f.typing, f.password, f.hint = p.Panel()
 	}
 	select {
 	case t.frames <- f:
