@@ -42,6 +42,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
+	"meshflash/internal/device"
 	"meshflash/internal/flash"
 	"meshflash/internal/screen"
 	"meshflash/internal/store"
@@ -118,6 +119,9 @@ func (p Program) run(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	}
 	if err := p.check(f); err != nil {
 		return fail(err)
+	}
+	if h, ok := homeFor(device.Detect("/"), os.Getenv, userHome); ok {
+		os.Setenv("HOME", h)
 	}
 	st, err := store.OpenApp(p.Name)
 	if err != nil {

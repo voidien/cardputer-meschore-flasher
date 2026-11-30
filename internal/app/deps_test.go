@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"meshflash/internal/device"
 )
 
 // No test reaches the real boards or the network: realDeps refuses to run in a test, and so does a Program without a
@@ -62,7 +64,7 @@ func TestNoRealSleepsInTests(t *testing.T) {
 // but can't be read is (-1, true), so the screens ask before flashing; (0, false) only where there has been none.
 func TestBatteryUnreadable(t *testing.T) {
 	dir := t.TempDir()
-	read := battery(dir, false)
+	read := battery(dir, device.Other)
 	expect := func(what string, wantN int, wantOK bool) {
 		t.Helper()
 		if n, ok := read(); n != wantN || ok != wantOK {
@@ -111,35 +113,88 @@ func TestBatteryUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("the battery gone from the list after it was seen", -1, true)
-	if n, ok := battery(dir, false)(); n != 0 || ok {
+	if n, ok := battery(dir, device.Other)(); n != 0 || ok {
 		t.Errorf("a fresh reading with no battery: (%d, %v), want (0, false)", n, ok)
 	}
 	// On the Zero a battery never listed (its fuel gauge's driver didn't load) is one that can't be read.
-	if n, ok := battery(dir, true)(); n != -1 || !ok {
+	if n, ok := battery(dir, device.CardputerZero)(); n != -1 || !ok {
 		t.Errorf("the Zero with no battery listed: (%d, %v), want (-1, true)", n, ok)
 	}
 }
 
-// The Zero is told by its device tree's model, NUL-terminated as Linux gives it; a PC has none or another.
-func TestOnZero(t *testing.T) {
+// On the RG DS Plus the lower of its two gauges: the RK817's "battery" and the fuel gauge's "cw2015-battery" (SPEC.md
+// 11, 8.5.4), passing over one that can't be read; with neither readable, or neither listed, it asks before flashing.
+func TestBatteryOnTheDSPlusIsTheLowerGauge(t *testing.T) {
 	dir := t.TempDir()
-	model := func(s string) string {
-		p := filepath.Join(dir, strings.Fields(s)[2]) // a file each: "Compute", "4"
-		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+	supply := func(name, kind, capacity string) {
+		t.Helper()
+		d := filepath.Join(dir, name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		return p
+		os.WriteFile(filepath.Join(d, "type"), []byte(kind+"\n"), 0o644)
+		if capacity != "" {
+			os.WriteFile(filepath.Join(d, "capacity"), []byte(capacity+"\n"), 0o644)
+		} else {
+			os.Remove(filepath.Join(d, "capacity"))
+		}
 	}
+	read := battery(dir, device.RGDSPlus)
+	expect := func(what string, wantN int, wantOK bool) {
+		t.Helper()
+		if n, ok := read(); n != wantN || ok != wantOK {
+			t.Errorf("%s: (%d, %v), want (%d, %v)", what, n, ok, wantN, wantOK)
+		}
+	}
+	expect("no gauge listed: the DS+ always has a battery", -1, true)
+	supply("ac", "Mains", "")
+	supply("usb", "USB", "")
+	supply("battery", "Battery", "82")
+	supply("cw2015-battery", "Battery", "89")
+	expect("as DS-0 read them: the RK817's, the lower", 82, true)
+	supply("battery", "Battery", "95")
+	expect("the fuel gauge lower", 89, true)
+	supply("cw2015-battery", "Battery", "abc")
+	expect("the fuel gauge unreadable", 95, true)
+	supply("battery", "Battery", "")
+	expect("neither readable", -1, true)
+	// Elsewhere it stays the first battery listed, as on the Zero.
+	if n, ok := battery(dir, device.CardputerZero)(); n != -1 || !ok {
+		t.Errorf("the first listed (battery, no capacity) on the Zero: (%d, %v)", n, ok)
+	}
+}
+
+// On the DS+ an Apps program gets HOME=/ (DS-0): its folders follow /etc/passwd's home, /root, unless the launch
+// script set XDG folders or HOME is a folder of its own; nothing changes on another device.
+func TestHomeFor(t *testing.T) {
+	env := func(kv ...string) func(string) string {
+		m := map[string]string{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return func(k string) string { return m[k] }
+	}
+	root := func() (string, error) { return "/root", nil }
 	for _, c := range []struct {
-		path string
-		want bool
+		name string
+		kind device.Kind
+		env  func(string) string
+		home func() (string, error)
+		want string
 	}{
-		{model("Raspberry Pi Compute Module 0 Rev 1.0\x00"), true},
-		{model("Raspberry Pi 4 Model B Rev 1.4\x00"), false},
-		{filepath.Join(dir, "none"), false},
+		{"the menu's HOME=/", device.RGDSPlus, env("HOME", "/"), root, "/root"},
+		{"no HOME", device.RGDSPlus, env(), root, "/root"},
+		{"over SSH", device.RGDSPlus, env("HOME", "/root"), root, ""},
+		{"the launch script's folders", device.RGDSPlus, env("HOME", "/", "XDG_CONFIG_HOME", "/root/.config"), root, ""},
+		{"only the cache folder set", device.RGDSPlus, env("HOME", "/", "XDG_CACHE_HOME", "/root/.cache"), root, ""},
+		{"the Zero", device.CardputerZero, env("HOME", "/"), root, ""},
+		{"a PC", device.Other, env(), root, ""},
+		{"passwd's home is / too", device.RGDSPlus, env("HOME", "/"), func() (string, error) { return "/", nil }, ""},
+		{"no passwd entry", device.RGDSPlus, env("HOME", "/"), func() (string, error) { return "", os.ErrNotExist }, ""},
 	} {
-		if got := onZero(c.path); got != c.want {
-			t.Errorf("onZero(%s) = %v", c.path, got)
+		got, ok := homeFor(c.kind, c.env, c.home)
+		if got != c.want || ok != (c.want != "") {
+			t.Errorf("%s: (%q, %v), want %q", c.name, got, ok, c.want)
 		}
 	}
 }
