@@ -5,6 +5,7 @@ package ui
 // font.
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,6 +19,9 @@ import (
 
 	lcd "meshflash/internal/screen"
 )
+
+// dsPlusGlyphs are the glyphs only the RG DS Plus's hint line uses.
+const dsPlusGlyphs = "▲▼"
 
 // sgr finds every escape sequence that sets a style.
 var sgr = regexp.MustCompile("\x1b\\[([0-9;]*)m")
@@ -70,7 +74,9 @@ func TestStyles(t *testing.T) {
 	}
 }
 
-// Every rune in every golden is ASCII or one of screen.Glyphs (what --screen-test shows, owner question 10).
+// Every rune in every golden is ASCII or one of screen.Glyphs (what --screen-test shows, owner question 10). The RG DS
+// Plus's goldens (56×21) may also hold its hint line's ▲▼ (buttonNames): the DS+ draws with the built-in Terminus,
+// which TestBuiltinFont checks for them.
 func TestGlyphs(t *testing.T) {
 	allowed := map[rune]bool{}
 	for _, r := range lcd.Glyphs {
@@ -88,9 +94,10 @@ func TestGlyphs(t *testing.T) {
 			return err
 		}
 		n++
+		dsPlus := filepath.Base(path) == fmt.Sprintf("%dx%d.golden", dsPlusW, dsPlusH)
 		for i, line := range strings.Split(string(b), "\n") {
 			for _, r := range line {
-				if (r < 0x80 && (r >= ' ' || r == '\t')) || allowed[r] {
+				if (r < 0x80 && (r >= ' ' || r == '\t')) || allowed[r] || dsPlus && strings.ContainsRune(dsPlusGlyphs, r) {
 					continue
 				}
 				t.Errorf("%s line %d: %q (U+%04X) isn't one of the glyphs the device's font is checked for",

@@ -1,0 +1,21 @@
+Help                                                   ●
+zephcore.meshcore.dev; GitHub when a MeshCore file isn't
+on the flasher site. A catalog update downloads about
+1.5 MB.
+Looks for boards on USB every second, reading only what
+Linux lists; it opens a port only to ask a board what it
+runs, on the Board and Choose board screens, and to
+flash or set it up.
+Keeps its settings in ~/.config/meshflash and its
+catalog, files and screen.log in ~/.cache/meshflash.
+Reads the messenger's radio from
+~/.config/mesh/config.json; never writes it.
+Holding Select 3 s, or pressing Power, locks meshflash:
+every button is then ignored but the unlock (any button
+wakes the screens, then Select, then A), and a flash or
+setup carries on. Nothing locks by itself. With the lid
+shut both screens are dark, and a flash or setup carries
+on. Holding B 3 s ends meshflash, locked or not: a flash
+or setup under way stops the safe way, and screen.log
+says what the board is left with.
+▲▼ scroll  R1 page  any other key back

@@ -1,0 +1,21 @@
+Which board is on ttyACM0?                             …
+Asking it what it runs… (0:01)
+USB 303a:1001 matches:
+▸ Heltec v4 + Expansion Kit (Touch)
+  Heltec v4 R8 + Expansion Kit (Touch)
+  LilyGo T-Deck
+  LilyGo T3 S3 (SX126x)
+  LilyGo T3 S3 (SX127x)
+  LilyGo T-Beam 1W
+  LilyGo T-Beam Supreme (SX1262)
+  Heltec Vision Master E213
+  Heltec Vision Master E290
+  Heltec v4
+  Heltec v4 R8
+  Heltec Wireless Tracker v2
+  Seeed Studio Xiao C3
+  Seeed Studio Xiao S3 WIO
+  UnitEng/BQ Voyage Station G3
+  UnitEng Station G2
+Might also be (unverified):
+▲▼ move  A pick  f find  X help

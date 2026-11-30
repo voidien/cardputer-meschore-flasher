@@ -201,10 +201,11 @@ func TestHintsFit(t *testing.T) {
 				if width(hint) > w || (width(hint) == w && strings.HasSuffix(hint, "…")) {
 					t.Errorf("the hint is cut: %q", hint)
 				}
-				if _, own := d.m.screenView(w, h-2); !d.m.help && d.m.confirm == noConfirm && own != hint {
+				if _, own := d.m.screenView(w, h-2); !d.m.help && d.m.confirm == noConfirm &&
+					d.m.words().shownHint(own) != hint {
 					t.Errorf("the hint shown %q isn't the screen's %q", hint, own)
 				}
-				switch has := strings.HasSuffix(hint, "? help"); {
+				switch has := strings.HasSuffix(hint, d.helpHint()); {
 				case st.noHelp && has:
 					t.Errorf("%q offers Help where ? does nothing", hint)
 				case !st.noHelp && !has:

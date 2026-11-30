@@ -1,0 +1,21 @@
+Setting up repeater v1.18.0                            …
+Heltec v4 on ttyACM0
+✓ Clock: set to the DS+'s time
+✓ Name: Hilltop 2
+✓ Radio: 869.618 MHz, 62.5 kHz, SF8, CR8
+✓ TX power: 22 dBm
+✓ Path hash: 1 byte
+✓ Latitude: 51.5074
+✓ Longitude: -0.1278
+✓ Local advert: off
+✓ Admin password: ••••
+✓ Check name
+✓ Check radio
+✓ Check TX power
+✓ Check path hash
+▸ Check latitude (0:02)
+Don't unplug the board.
+
+
+
+B stop  X help

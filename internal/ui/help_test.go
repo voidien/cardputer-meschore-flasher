@@ -99,7 +99,8 @@ func TestHelpFiles(t *testing.T) {
 	})
 }
 
-// The footer, at the end of Help: the name and version, the servers, the folders, the lock, the dialout commands.
+// The footer, at the end of Help: the name and version, the servers, the folders, the lock, the dialout commands
+// (none on the RG DS Plus, which runs meshflash as root: there the lock's paragraph ends it).
 func TestHelpScrolledToTheEnd(t *testing.T) {
 	eachSize(t, func(t *testing.T, w, h int) {
 		d := probedBoard(t, w, h)
@@ -108,7 +109,11 @@ func TestHelpScrolledToTheEnd(t *testing.T) {
 			d.keys(" ")
 		}
 		d.check(w, h)
-		bodyHas(d, "sudo reboot")
+		last := "sudo reboot"
+		if !d.m.words().dialout {
+			last = "says what the board is left with."
+		}
+		bodyHas(d, last)
 	})
 }
 

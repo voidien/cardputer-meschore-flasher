@@ -119,8 +119,8 @@ func setupStoreBuilt(d *driver) bool {
 	return err == nil || !strings.Contains(err.Error(), "not built yet")
 }
 
-// setupTestSteps are a repeater setup's steps as the backend names them (nodecli.Step.Display, then the reboot
-// and the check).
+// setupTestSteps are a repeater setup's steps as the backend names them on the Zero (nodecli.Step.Display, then
+// the reboot and the check); d.setupAt names the driver's device in the clock's step.
 var setupTestSteps = []string{
 	"Clock: set to the Zero's time", "Name: Hilltop 2", "Radio: 869.618 MHz, 62.5 kHz, SF8, CR8",
 	"TX power: 22 dBm", "Path hash: 1 byte", "Latitude: 51.5074", "Longitude: -0.1278", "Local advert: off",
@@ -129,13 +129,18 @@ var setupTestSteps = []string{
 	"Check: v1.18.0 on 869.618 MHz",
 }
 
-// setupAt is a setup's picture with the steps before n done and step n under way for 2 s.
-func setupAt(n int, risk flash.Risk) func(p *flash.Progress) {
+// setupAt is a setup's picture with the steps before n done and step n under way for 2 s, the clock's step naming
+// the driver's device as nodecli.Plan does.
+func (d *driver) setupAt(n int, risk flash.Risk) func(p *flash.Progress) {
+	clock := "Clock: set to " + d.m.words().host + "'s time"
 	return func(p *flash.Progress) {
 		p.Now, p.Planned, p.Risk = testNow, len(setupTestSteps), risk
 		p.Steps = nil
 		for i := 0; i <= n && i < len(setupTestSteps); i++ {
 			st := flash.Step{Text: setupTestSteps[i], State: flash.StepDone}
+			if i == 0 {
+				st.Text = clock
+			}
 			if i == n {
 				st.State, st.Started = flash.StepNow, testNow.Add(-2*time.Second)
 			}
@@ -371,7 +376,7 @@ func TestSetupDraftRoleChanged(t *testing.T) {
 func TestSetupSending(t *testing.T) {
 	eachSize(t, func(t *testing.T, w, h int) {
 		d, _, j, _ := setupSendingDriver(t, w, h)
-		j.Set(setupAt(4, flash.RiskRadioSent))
+		j.Set(d.setupAt(4, flash.RiskRadioSent))
 		d.settle()
 		d.check(w, h)
 	})
@@ -382,7 +387,7 @@ func TestSetupSending(t *testing.T) {
 func TestSetupSendingScrolled(t *testing.T) {
 	eachSize(t, func(t *testing.T, w, h int) {
 		d, _, j, _ := setupSendingDriver(t, w, h)
-		j.Set(setupAt(13, flash.RiskRadioSent))
+		j.Set(d.setupAt(13, flash.RiskRadioSent))
 		d.settle()
 		d.check(w, h)
 	})
@@ -391,7 +396,7 @@ func TestSetupSendingScrolled(t *testing.T) {
 func TestSetupStopAsks(t *testing.T) {
 	eachSize(t, func(t *testing.T, w, h int) {
 		d, _, j, _ := setupSendingDriver(t, w, h)
-		j.Set(setupAt(4, flash.RiskRadioSent))
+		j.Set(d.setupAt(4, flash.RiskRadioSent))
 		d.settle()
 		d.keys("esc")
 		d.check(w, h)
@@ -527,7 +532,7 @@ func TestSetupProblemsRefuseSend(t *testing.T) {
 // S20: Esc while sending asks; any key but y says no and does nothing else; y stops it once.
 func TestSetupStopNeedsYes(t *testing.T) {
 	d, _, j, ctx := setupSendingDriver(t, 45, 10)
-	j.Set(setupAt(4, flash.RiskSettings))
+	j.Set(d.setupAt(4, flash.RiskSettings))
 	d.settle()
 	for _, k := range []string{"n", "?", "esc"} {
 		d.keys("esc")
@@ -606,7 +611,7 @@ func TestSetupStopWords(t *testing.T) {
 		flash.RiskRestarted: "Stop now? It has restarted with the new settings; meshflash just won't check them.",
 	} {
 		d, _, j, _ := setupSendingDriver(t, 45, 10)
-		j.Set(setupAt(1, risk))
+		j.Set(d.setupAt(1, risk))
 		d.settle()
 		d.keys("esc")
 		if got := d.m.setupConfirmText(confirmStopSetup); got != want {
@@ -790,7 +795,7 @@ func TestSetupIgnoresOtherJobs(t *testing.T) {
 	d, _ := setupDriver(t, 45, 10)
 	j := newJob(flash.JobSetup)
 	d.run(d.m.watch(j))
-	j.Set(setupAt(2, flash.RiskSettings))
+	j.Set(d.setupAt(2, flash.RiskSettings))
 	d.settle()
 	j.Finish(flash.Outcome{OK: true, Title: "Set up", Sent: &flash.Sent{TxDBm: 5}})
 	d.settle()
@@ -1355,7 +1360,7 @@ func TestSetupHintsFit(t *testing.T) {
 		},
 		"sending": func(t *testing.T, w, h int) *driver {
 			d, _, j, _ := setupSendingDriver(t, w, h)
-			j.Set(setupAt(3, flash.RiskSettings))
+			j.Set(d.setupAt(3, flash.RiskSettings))
 			d.settle()
 			return d
 		},
@@ -1409,7 +1414,7 @@ func TestSetupHintsFit(t *testing.T) {
 				if width(hint) > w || width(hint) == w && strings.HasSuffix(hint, "…") {
 					t.Errorf("the hint is cut: %q", hint)
 				}
-				if !d.m.setupEditing() && !strings.Contains(hint, "? help") {
+				if !d.m.setupEditing() && !strings.Contains(hint, d.helpHint()) {
 					t.Errorf("no ? help in %q", hint)
 				}
 				for i, l := range ls {
@@ -1460,7 +1465,7 @@ func TestSetupSmallScreens(t *testing.T) {
 			d.keys("esc")
 			setupType(d, setupAdmin, setupTestAdmin)
 			d.keys("y")
-			j.Set(setupAt(12, flash.RiskSettings))
+			j.Set(d.setupAt(12, flash.RiskSettings))
 			d.settle()
 			look("sending")
 			j.Finish(flash.Outcome{Title: "Setup stopped", Retry: true, Summary: []string{"One.", "Two."},

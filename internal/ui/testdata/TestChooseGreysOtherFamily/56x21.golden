@@ -1,0 +1,21 @@
+Which board is on ttyACM0?                             ●
+  LilyGo T3 S3 (SX126x) · ESP32
+  LilyGo T3 S3 (SX127x) · ESP32
+  LilyGo T-Beam (SX1262) · ESP32
+  LilyGo T-Beam 1.2 (SX1276) · ESP32
+  LilyGo T-Beam 1W · ESP32
+  LilyGo T-Beam Supreme (SX1262) · ESP32
+  LilyGo T-Echo
+  LilyGo T-Echo Lite
+  LilyGo T-Echo Card
+  LilyGo LoRa32 V2.1_1.6 · ESP32
+  GAT-IoT GAT562 Tracker
+  GAT-IoT GAT562 30s
+  Heltec Vision Master E213 · ESP32
+  Heltec Vision Master E290 · ESP32
+  Heltec v2 · ESP32
+  Heltec v3 · ESP32
+▸ Heltec v4 · ESP32
+Heltec v4 is an ESP32 board, and this port is an
+nRF52's.
+▲▼ move  A pick  f find  X help

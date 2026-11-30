@@ -47,7 +47,8 @@ func TestBoardDamagedCatalog(t *testing.T) {
 	})
 }
 
-// No permission to open ports: the dialout commands, each on its own line.
+// No permission to open ports: the dialout commands, each on its own line (on the DS+, which runs as root, that
+// Linux refused the port).
 func TestBoardNoPermission(t *testing.T) {
 	boardGolden(t, []flash.Port{rakPort("ttyACM0")},
 		map[string]flash.Node{"ttyACM0": {Port: rakPort("ttyACM0"), Problem: flash.NoPermission}},

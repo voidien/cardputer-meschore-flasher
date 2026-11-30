@@ -1,0 +1,21 @@
+Which board is on ttyACM0?                             ●
+USB 239a:8029 matches:
+▸ Heltec Mesh Node T096
+All boards:
+  Heltec v4 + Expansion Kit (Touch) · ESP32
+  Heltec v4 R8 + Expansion Kit (Touch) · ESP32
+  LilyGo T-Deck · ESP32
+  LilyGo T-Deck Max · ESP32
+  LilyGo T-Deck Pro · ESP32
+  LilyGo T-Deck Pro v1.1 · ESP32
+  LilyGo T5 E-Paper S3 Pro (H752-XX) · ESP32
+  LilyGo T-Lora Pager · ESP32
+  LilyGo T-Display Pro · ESP32
+  LilyGo T-Watch S3 Plus · ESP32
+  LilyGo T-Watch Ultra · ESP32
+  Seeed Studio Wio Tracker L1 Pro
+  Seeed Studio Wio Tracker L2 Pro · ESP32
+  LilyGo T3 S3 (SX126x) · ESP32
+  LilyGo T3 S3 (SX127x) · ESP32
+  LilyGo T-Beam (SX1262) · ESP32
+▲▼ move  A pick  f find  X help

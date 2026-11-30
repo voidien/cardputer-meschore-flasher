@@ -49,11 +49,16 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// The CLI app's grid, the narrowest the screens must still work at, and the whole LCD in Terminus 6×12 (S10).
-var sizes = []struct{ w, h int }{{45, 10}, {40, 10}, {53, 14}}
+// The CLI app's grid, the narrowest the screens must still work at, the whole LCD in Terminus 6×12 (S10), and the
+// RG DS Plus's top panel: Terminus 6×12 at ×3 on 1024×768 (docs/ds1-design.md, piece 8), where the driver runs the
+// screens as the DS+ (dsPlusW), so its goldens show the DS+'s words and hint line.
+var sizes = []struct{ w, h int }{{45, 10}, {40, 10}, {53, 14}, {56, 21}}
 
-// eachSize runs f as a subtest at each size, named "45x10", "40x10" and "53x14": a test calling check in it writes
-// testdata/<TestName>/<W>x<H>.golden.
+// dsPlusW×dsPlusH is the size at which the driver starts the screens as the RG DS Plus (onDSPlus) unasked.
+const dsPlusW, dsPlusH = 56, 21
+
+// eachSize runs f as a subtest at each size, named "45x10", "40x10", "53x14" and "56x21": a test calling check in it
+// writes testdata/<TestName>/<W>x<H>.golden.
 func eachSize(t *testing.T, f func(t *testing.T, w, h int)) {
 	for _, s := range sizes {
 		t.Run(fmt.Sprintf("%dx%d", s.w, s.h), func(t *testing.T) { f(t, s.w, s.h) })
@@ -192,6 +197,9 @@ func (d *driver) stopJobs() {
 func (d *driver) start(w, h int, be Backend, opts []func(*Options)) {
 	d.t.Helper()
 	o := Options{Backend: be, Store: d.st, Version: "0.1.0", Log: d.log, Now: d.clock, After: d.after, Wait: d.wait}
+	if w == dsPlusW && h == dsPlusH {
+		onDSPlus(&o)
+	}
 	for _, f := range opts {
 		f(&o)
 	}

@@ -1,0 +1,21 @@
+Notes · v1.14.1                                        ●
+Added nRF52 power management for RAK3401 in #1984
+Added token bucket based duty cycle enforcement in #1297
+Added support for new GAT562 30S Mesh Kit device in
+#2009
+Added support for new GAT562 Mesh Tracker Pro device in
+#1980
+Added LNA toggle CLI commands radio.rxgain on and
+radio.rxgain off in #1653
+Added MCU temperature to telemetry responses from room
+servers in #2052
+Migrated Heltec Tracker v2 to KCT8103L in #1936
+Nodes with GPS enabled will now auto sync time every 30
+minutes in #1350
+Fixed bug where some queued packets would not get
+transmit in #1877
+Fixed bug where automatic adverts were not using the
+configured multibyte path setting in
+https://github.com/meshcore-dev/MeshCore/commit/
+fcfdc5fc5b1e0cf81b4ca2dfbc51d714f3eb1ead
+▲▼ scroll  R1 page  B back  X help
