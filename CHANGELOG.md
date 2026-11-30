@@ -49,3 +49,6 @@
   the battery, Weston), in your own terminal. Nothing of meshflash goes on the DS+ yet, nothing draws on its screens,
   and every program refuses to run on anything that isn't an RG DS Plus. The DS+'s address you give is shown as you
   gave it, so each command the tools suggest can be pasted as it is; any other address they read is masked.
+  The touch step asks for three taps, top-left, top-right, bottom-right, and says which way the panel lies. The steps
+  never ask you to press Power while the DS+ is awake; when it is asleep, the lid comes first, and a short Power press
+  only as the last resort. The Auto Lock round asks the time Auto Lock is set to, and a shorter idle is not measured.
