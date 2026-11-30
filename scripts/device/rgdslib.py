@@ -364,7 +364,9 @@ def environ(pid):
             pairs.append((n, v))
     return pairs
 
-ENV_NAMES = ("HOME", "USER", "LOGNAME", "PATH", "PWD", "SHELL", "TERM", "LANG", "LD_LIBRARY_PATH", "DISPLAY")
+# WESTON_OUTPUT_FLOW joined the owner's list with its value (their answer, SPEC 11): it lays out the two panels (D8).
+ENV_NAMES = ("HOME", "USER", "LOGNAME", "PATH", "PWD", "SHELL", "TERM", "LANG", "LD_LIBRARY_PATH", "DISPLAY",
+             "WESTON_OUTPUT_FLOW")
 ENV_PREFIXES = ("LC_", "XDG_", "WAYLAND_", "SDL_")
 
 def env_allowed(name):

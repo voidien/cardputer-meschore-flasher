@@ -184,6 +184,7 @@ HOME=[/root]
 HOME=/root
 PATH=/usr/bin:/bin
 SECRET_PROBE_VAR=leakme-probe
+WESTON_OUTPUT_FLOW=horizontal
 XDG_RUNTIME_DIR=/var/run
 @@ fd
 lr-x------ 1 root root 64 Nov 29 10:00 0 -> /dev/null
@@ -559,7 +560,7 @@ class DSPlus(Base):
         self.has("socket: /var/run/wayland-0 (socket); /var/run/0-runtime-dir: none; weston's "
                  "XDG_RUNTIME_DIR=/var/run, WAYLAND_DISPLAY=unset")
         self.has("WESTON_OUTPUT_FLOW horizontal in /etc/profile.d/myenv.sh",
-                 "weston's environment has WESTON_OUTPUT_FLOW (by name only)")
+                 "weston's environment has WESTON_OUTPUT_FLOW=horizontal; weston.ini")
         self.has("log /var/log/weston.log: Output 'DSI-1' enabled with head(s) DSI-1", "event1->DSI-1",
                  ".weston_drm.conf: none")
         self.has("C9 weston-info: no; wayland-info: no")
@@ -632,7 +633,7 @@ class DSPlus(Base):
         self.has("C15 L5 L6 L3 probe output (Sat Nov 29 10:00:00 UTC 2026, complete): uid=0(root) gid=0(root) "
                  "groups=0(root); HOME=[/root]; pwd /mnt/mmc/Roms/APPS; umask 0022")
         self.has("stdout -> /tmp/app.log, stderr -> /tmp/app.log; parent: /bin/sh /mnt/vendor/ctrl/dmenu_ln; "
-                 "XDG_RUNTIME_DIR=/var/run; 1 not allowlisted (names in the JSON)")
+                 "XDG_RUNTIME_DIR=/var/run WESTON_OUTPUT_FLOW=horizontal; 1 not allowlisted (names in the JSON)")
         self.has("beside it: dmenu.bin no, loadapp 345, subscreen 900, portsCtrl no, weston 412; lcdswap=0 lcdoff=0 "
                  "tpctrl=1 runapp=1")
         self.has("C15 I15 L22 input/DRM holders: weston(412) dri/card0,input/event1; Wi-Fi: connected enabled")
@@ -651,8 +652,10 @@ class DSPlus(Base):
         self.assertIn("SECRET_TOKEN_ENV", env["names_only"])
         self.assertIn("MY_PASSWORD", env["names_only"])
         wenv = self.r["C8"]["procs"][0]["env"]
-        self.assertEqual(wenv["values"], {"HOME": "/root", "XDG_RUNTIME_DIR": "/var/run"})
-        self.assertEqual(wenv["names_only"], ["SECRET_TOKEN", "WESTON_OUTPUT_FLOW"])
+        # WESTON_OUTPUT_FLOW is on the owner's list with its value (their answer); a secret stays a name.
+        self.assertEqual(wenv["values"], {"HOME": "/root", "WESTON_OUTPUT_FLOW": "horizontal",
+                                          "XDG_RUNTIME_DIR": "/var/run"})
+        self.assertEqual(wenv["names_only"], ["SECRET_TOKEN"])
 
     def test_privacy(self):
         texts = [self.printed]
@@ -955,7 +958,11 @@ class ProbeScript(unittest.TestCase):
                          joined.count("(no nmcli)") + joined.count("fake-run/nmcli"))
 
     def test_allowlist_is_the_owners(self):
-        line = next(l for l in self.code if l.startswith("HOME|USER"))
+        i = next(i for i, l in enumerate(self.code) if l.startswith("HOME|USER"))
+        line = self.code[i]
+        while line.endswith("|\\"):  # a pattern list wrapped with a backslash
+            i += 1
+            line = line[:-1] + self.code[i].strip()
         names = set(line.rstrip(")").split("|"))
         want = set(rl.LIB["ENV_NAMES"]) | set(p + "*" for p in rl.LIB["ENV_PREFIXES"])
         self.assertEqual(names, want)

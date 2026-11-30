@@ -1108,10 +1108,12 @@ def s_display(L, r):
         ", ".join(socks) or "none", " ".join(c8.get("runtime_0")) if c8.get("runtime_0") is not None else "none",
         vals.get("XDG_RUNTIME_DIR", "unset"), vals.get("WAYLAND_DISPLAY", "unset")))
     flows = ", ".join("%s in %s" % (val, f) for f, val in c8.get("flows") or []) or "not set in any file read"
-    wenv = [n for n in env.get("names_only") or [] if n.startswith("WESTON")]
+    wenv = ["WESTON_OUTPUT_FLOW=%s" % vals["WESTON_OUTPUT_FLOW"]] if "WESTON_OUTPUT_FLOW" in vals else []
+    others = [n for n in env.get("names_only") or [] if n.startswith("WESTON")]
+    wenv += [" ".join(others) + " (by name only)"] if others else []
     ini = (c8.get("files") or {}).get("/etc/xdg/weston/weston.ini")
     L.add("C8 D8", "output flow: WESTON_OUTPUT_FLOW %s; weston's environment has %s; weston.ini: %s" % (
-        flows, " ".join(wenv) + " (by name only)" if wenv else "no WESTON_* variable",
+        flows, ", ".join(wenv) if wenv else "no WESTON_* variable",
         "%d bytes (in the log)" % ini if isinstance(ini, int) else "none"))
     logs = c8.get("logs") or {}
     if logs:
@@ -1227,7 +1229,8 @@ def s_probe(L, r):
             L.add("C15 L8 D4 L7", "stdout -> %s, stderr -> %s; parent: %s; %s; %d not allowlisted (names in the "
                   "JSON)" % (fd.get("1", "?"), fd.get("2", "?"), one("parent"),
                              " ".join("%s=%s" % (k, vals[k]) for k in ("XDG_RUNTIME_DIR", "WAYLAND_DISPLAY",
-                                                                       "XDG_CONFIG_HOME") if k in vals) or
+                                                                       "XDG_CONFIG_HOME", "WESTON_OUTPUT_FLOW")
+                                      if k in vals) or
                              "no XDG_RUNTIME_DIR or WAYLAND_DISPLAY", len(names)))
             misc = out.get("misc") or {}
             L.add("C15 L4 D21", "beside it: %s; %s; .next: %s" % (

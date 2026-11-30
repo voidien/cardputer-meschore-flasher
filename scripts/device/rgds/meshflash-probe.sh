@@ -110,7 +110,8 @@ env_list() {  # the owner's allowlist with values; every other variable by name 
     local n v
     for n in $(compgen -e); do
         case "$n" in
-            HOME|USER|LOGNAME|PATH|PWD|SHELL|TERM|LANG|LD_LIBRARY_PATH|DISPLAY|LC_*|XDG_*|WAYLAND_*|SDL_*)
+            HOME|USER|LOGNAME|PATH|PWD|SHELL|TERM|LANG|LD_LIBRARY_PATH|DISPLAY|WESTON_OUTPUT_FLOW|\
+            LC_*|XDG_*|WAYLAND_*|SDL_*)
                 v="${!n}"
                 echo "$n=${v//$'\n'/\\n}" ;;
             *) echo "$n" ;;

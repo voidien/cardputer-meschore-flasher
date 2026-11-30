@@ -34,7 +34,8 @@ are only read, so the system goes on seeing every press); write a backlight, `lc
 clear the kernel log; stop, kill or signal any process (`dmenu.bin`, `weston`, `loadapp.sh`...); touch `/etc`,
 `/root/.ssh` or a password; connect to Weston (except `STEP=weston`, which only lists it); print or save an IP or MAC
 address, a Wi-Fi network name, a USB serial number or the environment beyond the allowlist (`HOME USER LOGNAME PATH PWD
-SHELL TERM LANG LC_* XDG_* WAYLAND_* SDL_* LD_LIBRARY_PATH DISPLAY`; every other variable by name only).
+SHELL TERM LANG LC_* XDG_* WAYLAND_* SDL_* LD_LIBRARY_PATH DISPLAY WESTON_OUTPUT_FLOW`; every other variable by name
+only).
 
 **If the DS+ sleeps or the link drops.** A closed lid sleeps the DS+ (I19), and so may Auto Lock (step 3a.4 can measure
 that). Open the lid; if it is open already, close it for a moment and open it again (I19: it resumes in about 3 s; a
