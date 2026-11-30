@@ -302,7 +302,12 @@ package's `doc.go` and `docs/meshcore-flashing.md`. Add a line under SPEC's "Cha
    - **The message after a sleep** (SPEC §11, "The lid closed, again": it stays, but where it shows wasn't asked).
      Default: only when a flash or setup was under way, a note on Flashing or Setup and on its Result, plus a
      `screen.log` line; a sleep while idle is only logged. meshflash notices a sleep when `CLOCK_BOOTTIME` runs
-     ahead of `CLOCK_MONOTONIC`. Other choices: the note on any screen after any sleep; `screen.log` only.
+     ahead of `CLOCK_MONOTONIC`. Other choices: the note on any screen after any sleep; `screen.log` only. Built
+     (`internal/screen/sleep.go`, `internal/ui/sleep.go`).
+   - **The scan of `/proc/*/fd` for another holder of a tty** before the 1200-baud touch and a flash (research 6.1,
+     U15: TIOCEXCL doesn't stop root, and everything on the DS+ runs as root). Default: not built in DS-1, because it
+     would change the Cardputer's flashing too (a port another program already holds would be refused with the
+     Busy message) and the owner hasn't chosen it. Other choice: build it for every host, as the research says.
 
 ## 9. If you got this from the zip
 

@@ -12,15 +12,16 @@ pictures (`MESHFLASH_PICTURES=<folder> go test -run TestPictures ./internal/ui`)
 the DS+'s hint line naming its buttons, L1/R1/Select as built, Return as Esc (SPEC.md 11; all built and committed).
 Terminus 6x12 is built in (`internal/screen/builtin.go`, OFL in THIRD_PARTY_NOTICES).
 
+Then (30 Nov, the owner away; each default in `docs/handoff.md` 8, item 7): the 56×21 goldens and the keypad's
+text goldens; the DS+'s words for its clock and a refused port, which the goldens showed were still the Zero's;
+piece 11, the wiring (`--screen` on a detected DS+ runs `RunPanels`; `--wayland`, `--gamepad`, `--touch`,
+`--power-key`, `--return`; `Real` only for the release build on the default socket; the demo refuses the DS+'s own
+compositor; no rumble); the message after a sleep during a flash or setup (`CLOCK_BOOTTIME` against
+`CLOCK_MONOTONIC`); a flaky `TestRunPanels` fixed (a tap made with the lid shut typed once it opened); and
+8.7.2's clear error when the device has no CA certificates. `make test` passed after the wiring and the sleep.
+
 Still to do, in this order:
 
-- **Goldens.** The 56×21 goldens of every screen with the DS+'s words: add {56, 21} to `sizes` in
-  `internal/ui/driver_test.go` and have the driver pass `onDSPlus` at that size, then `go test ./internal/ui -update`
-  and read what changed; text goldens of the keypad's layouts (`internal/screen/testdata`).
-- **Piece 11, wiring** (`internal/app`, `cmd/meshflash`): `--screen` on a detected RG DS Plus runs
-  `screen.RunPanels` with `ui.Options.Device`, `PanelOptions.Lock = ui.LockMsg{}` and `Real` only with the default
-  socket; flags `--wayland`, `--gamepad`, `--touch`, `--power-key`, `--return` (FIFOs, for testing); the demo
-  build never connects to a real socket. The rumble (EVIOCSFF on the gamepad, 8.3.4) is optional.
 - **Piece 13, SPEC.md**: what differs on the DS+ (sections 1, 2, 4, 5, 6.1, 8, 9), with a line under "Changes to
   this spec"; CHANGELOG and README for DS-1.
 - **The report** at DS-1's end, then stop before DS-2.
