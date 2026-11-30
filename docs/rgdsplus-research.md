@@ -1484,8 +1484,12 @@ both devices) are not asked again.
 **Answered 29 Nov 2026** (`SPEC.md` §11 has the table). The owner took the recommended option everywhere but 8.2.3,
 where it is (b): B held 3 s, or Select + Start, which acts as Ctrl+C (asks first during a flash, quits at once during a
 setup, ignored while locked). For 8.6.6 the Claude session on the T14 runs the read-only check, and anything that
-writes only on the owner's go. 8.5.1 is (a), so C40 is not run. Four wait for the device check: 8.5.2 (C4), 8.5.3
+writes only on the owner's go. 8.5.1 is (a), so C40 is not run. Four waited for the device check: 8.5.2 (C4), 8.5.3
 (C31-C33), 8.5.4 (C35) and 8.7.2 (C29).
+
+**Answered 30 Nov 2026, after DS-0:** 8.5.2 (a); 8.5.3 a fourth option, the port marked OTG with a USB-C to USB-C
+cable or a USB-C to USB-A OTG adapter (DS-0 tested the cable alone); 8.5.4 (a), in DS-0 the RK817's reading; 8.7.2
+(c), the system's roots only, since the DS+ has 140 where Go looks.
 
 ### 8.1 The screens
 

@@ -750,7 +750,10 @@ The RG DS Plus port's questions (`docs/rgdsplus-research.md` section 8), answere
 | Who runs it | **the Claude session on the T14 runs the read-only check**; anything that writes (the probe, a deploy) only on the owner's go |
 | DS-0's tools (`docs/rgds-ds0.md`) | **the probe holds the menu away 15 minutes at most**, each hands-on step saying how long is left; **its output file sits beside it on the TF1 card**, removed with it at the end; **`WESTON_OUTPUT_FLOW`'s value is shown** (it joins the environment allowlist); **the DS+'s address may be printed** ("these are all local"), so the commands the words give can be pasted as they are; other addresses in what the DS+ sends back stay masked; **the touch step takes three taps** (top-left, top-right, bottom-right), so DS-0 settles the touch panel's orientation; **Power, never while the DS+ is awake**, and a short press only as the last resort when it is asleep and the lid didn't wake it; **the Auto Lock round asks the time Auto Lock is set to**, and an idle shorter than that is "not measured"; **the probe writes nothing more** (no note when a run wrote nothing) |
 | The other eleven (8.1.3, 8.1.4, 8.2.4, 8.2.5, 8.3.2-8.3.5, 8.6.2, 8.6.4, 8.6.5) | **as recommended**: Terminus built into meshflash (OFL); Swap Screens followed, so the keys stay on the touch panel; the stick ignored; a USB keyboard on the host port works, with a PC US layout; QWERTY with a number row and a symbols page, Enter, Esc, Tab and Backspace always shown; a password's text never on the keyboard, dots on top; a short buzz on each touch key; a panel switched off at start turned on for the run, the touch switch put back on exit; the entry named MeshFlash, its 240×180 icon shown to the owner first (S33); `make deploy-rgds` over SSH as root once the owner has run `ssh-copy-id`; the owner then sets a new root password with `passwd` |
-| Waiting for the device check | which port and cable Help names (8.5.3); a board whose USB chip has no driver, such as CH340 (8.5.2); which battery gauge the status line uses (8.5.4); no CA certificates on the device (8.7.2) |
+| A board whose USB chip has no driver (8.5.2, 30 Nov, after DS-0) | **the Board screen says it is plugged in but this firmware can't talk to its USB chip** (DS-0: the DS+'s kernel has no CH341, so a CH340 or CH340K board gets no port) |
+| How Help says to connect a board (8.5.3, 30 Nov, after DS-0) | **the port marked OTG, with a USB-C to USB-C cable or a USB-C to USB-A OTG adapter with the board's own cable**; DS-0 tested the USB-C cable alone, and the DC/USB port doesn't host (not the recommendation, which named only the tested cable) |
+| The battery reading for the status line and the under-30% warning (8.5.4, 30 Nov, after DS-0) | **the lower of the two gauges**: in DS-0 the RK817's (`battery`), 7 to 9 points below the fuel gauge's, which the menu shows |
+| No CA certificates on the device (8.7.2, 30 Nov, after DS-0) | **the system's roots only; with none, a clear error and nothing fetched over HTTPS**, and no new module (DS-0: the DS+ has 140 roots where Go looks; the research's first option, a built-in list, not chosen) |
 
 Decided without asking (technical defaults; the owner can overrule any):
 
@@ -798,7 +801,8 @@ The RG DS Plus port (29 Nov 2026), the same way, one phase at a time (`docs/rgds
   owner's hands (`make device-hands-rgds STEP=...`: buttons, touch, lid, a board), which the owner runs in their own
   terminal because they prompt live. Nothing written to the DS Plus but the probe and its output, files under
   `/tmp/meshflash-ds0/` and, in the touch step alone, the touch switch, put back. Each answer is recorded in
-  `docs/rgdsplus-research.md`, and the four choices waiting for it are asked.
+  `docs/rgdsplus-research.md`, and the four choices waiting for it are asked. Done 30 Nov 2026: section 7 of the
+  research has each answer, and 11 the four choices.
 - **DS-1, backends against fakes.** The Wayland client and a fake compositor, the evdev readers (gamepad, touch, the
   power key and lid), the bottom panel's keys and keyboard, device detection, the battery and folders; goldens at
   56×21; this spec made to say what differs on the DS Plus.
@@ -915,3 +919,5 @@ The RG DS Plus port (29 Nov 2026), the same way, one phase at a time (`docs/rgds
   card, `WESTON_OUTPUT_FLOW` shown, the DS+'s address printable) are a row in 11's RG DS Plus table.
 - 30 Nov 2026, DS-0: after the tools' second review, the owner's four answers (a third touch tap, Power as the last
   resort to wake a sleeping DS+, Auto Lock's time asked, no note from the probe) join that row.
+- 30 Nov 2026, DS-0 done: the four choices that waited for the device check (8.5.2, 8.5.3, 8.5.4, 8.7.2) are rows in
+  11's RG DS Plus table, in place of the row that listed them; 12's DS-0 says it is done.
