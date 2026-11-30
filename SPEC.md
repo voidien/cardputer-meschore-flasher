@@ -11,8 +11,8 @@ disagree, the code wins: fix this file and add a line under "Changes to this spe
 
 The owner's answers to the open choices (24 and 25 Nov 2026) are written in, and listed in section 11.
 meshflash is being ported to the owner's Anbernic RG DS Plus as well (29 Nov 2026): `docs/rgdsplus-research.md` is
-that research, section 11 has the owner's answers for it and section 12 its phases. The other sections still describe
-the CardputerZero alone; the port's DS-1 phase makes each say what differs on the DS Plus.
+that research, section 11 has the owner's answers for it and section 12 its phases. Since DS-1 (30 Nov 2026) the
+other sections say what differs on the DS Plus, under "On the RG DS Plus".
 `docs/phase2-design.md` is the plan for the screens, and agrees with this file.
 
 ## 1. Goals and non-goals
@@ -31,6 +31,9 @@ Goals:
 - Never guess: suggest a board from USB IDs (and the ESP32's chip type once synced), and the owner confirms. Show
   board, role, version, size and update-or-wipe, then ask `y` before writing anything.
 - One static Go binary (S4): no esptool, nrfutil, Python packages or anything else on the device.
+- One app for two devices (29 Nov 2026): the CardputerZero, and the owner's Anbernic RG DS Plus on its stock Linux,
+  where the screens fill the top panel, the lower touch panel is a keypad and a keyboard, and the gamepad sends the
+  Cardputer's keys (4, 5). meshflash tells which it runs on as it starts (`internal/device`, 2).
 
 Non-goals (for this version):
 
@@ -54,12 +57,29 @@ Non-goals (for this version):
 | `~/.config/mesh/config.json` | when the setup form opens | read-only; never written (8.4) |
 | The LCD's backlight | with `--screen` only, while the screen lock is dark (4) | its sysfs `brightness`, written 0 and then back to what it was, if meshflash may (checked in Phase 3); never touched when drawing anywhere but `/dev/fb0`: a run into a file may be given a fake folder for testing (`--backlight-sys`), and one under `/sys` is refused there |
 
+On the RG DS Plus, besides the same servers, files and USB reads:
+
+| What | When | How |
+| --- | --- | --- |
+| Which device this is | as meshflash starts | read-only: `/proc/device-tree/model` (the Zero); `/sys/class/anbernic_misc`, `rockchip,rk3568` in `/proc/device-tree/compatible`, then the first line of `/mnt/vendor/oem/board.ini` (`RGdsplus`) or, without it, two `/sys/class/drm/card*-DSI-*` whose first mode is 1024x768 (the DS+) |
+| The board | as on the Zero | the same ttys, in the port marked OTG; meshflash runs as root there, so no group is needed (9.3) |
+| Weston, the compositor | with `--screen` | its socket (`$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`, else `/var/run/wayland-0`; `--wayland` for testing): one fullscreen window on each panel, drawn in shared memory (XRGB8888) |
+| Swap Screens | as `--screen` starts | `/sys/class/anbernic_misc/lcdswap`, read and never written: `1` puts the screens on the second output and the keys on the first |
+| The buttons, the touch panel, Power and the lid | with `--screen` | their event devices, read only, found by name and never by number: `ANBERNIC-rk3568-keys`, the Goodix touch panel, `rk805 pwrkey`, `adc-keys` (Return); `--gamepad`, `--touch`, `--power-key` and `--return` give FIFOs for testing |
+| The panels' backlights | while locked or the lid is shut | `/sys/class/backlight/backlight1` (top) and `backlight` (bottom), written 0 and then back to what they were; only by the release build on Weston's default socket, never in a run against another compositor |
+| The battery | every 30 s, and before a flash | both gauges, `battery` (the RK817) and `cw2015-battery`; the lower counts (6.1) |
+| The clocks | every 5 s, with `--screen` | `CLOCK_BOOTTIME` against `CLOCK_MONOTONIC`, which stops while the DS+ sleeps: a sleep during a flash or setup is told (4) |
+
 Nothing runs in the background (S23): the every-second USB read is sysfs only, opens nothing and goes nowhere. No money
 is spent; Help says how much a catalog update downloads (about 1.5 MB), and a file's size shows once it is known
 (downloading, saved): the catalog lists none.
 
 The User-Agent names meshflash and its version, as S3 wants, inside the browser form that MeshCore's FAQ (5.13) says
 the flasher site needs before it serves a whole file: a departure from S3's exact form, agreed with the owner.
+
+Servers are checked against the system's CA certificates only (11, 8.7.2). A device with none fetches nothing over
+HTTPS and says "this device has no CA certificates (in /etc/ssl), so meshflash can't check the server and fetches
+nothing over HTTPS".
 
 ## 3. The flow
 
@@ -71,6 +91,7 @@ Board ─enter→ Choose board ─enter→ Role ─enter→ Version ─enter→ 
   └─ c  Saved files
 
 Any screen ─Tab held 3 s→ locked ─any key, then Tab, then Enter→ the same screen
+On the RG DS Plus: ─Select held 3 s, or Power→ locked ─any button, then Select, then A→ the same screen
 ```
 
 ## 4. Screens
@@ -370,6 +391,38 @@ meshflash · locked                      87% …
 Tab then Enter to unlock
 ```
 
+### On the RG DS Plus
+
+The screens are the same, on the top panel: a 56×21 grid, Terminus 6×12 (built in, OFL) at ×3, in a fullscreen window
+on Weston. What they say differs in a few places (`internal/ui/device.go`):
+
+- The hint line names the button for each key: A for Enter, B for Esc, X for `?`, Y for `y`, select for Tab, R1 for
+  Space, L1 for `b`, ▲▼ for `j`/`k` ("A choose  s set up  u update  X help"). The letter keys stay, since they come
+  from the bottom panel. Help keeps the keys' names, with the buttons listed first.
+- Help says "for RG DS Plus", gives the lock as "hold select … or press power; select then A unlocks" and quitting as
+  Select + Start, says what the lid does, and has no dialout commands.
+- Board with no board: "Plug a LoRa board into the port marked OTG: a USB-C to USB-C cable, or a USB-C to USB-A OTG
+  adapter with the board's own cable." Confirm on a low battery: "plug the charger in if you can."
+- Setup: "The DS+'s clock isn't synchronised: the node's clock won't be set." and "Clock: set to the DS+'s time".
+- A port Linux refuses (meshflash runs as root, so it shouldn't happen): "Linux refused meshflash ttyACM0, though
+  meshflash runs as root.", with no commands; the scan's guess about the dialout group shows nothing.
+- The lock page ends "Select then A to unlock".
+- After a sleep during a flash or setup, that Job's screens (Flashing or Setup, then its Result) say "The DS+ slept for
+  2 min 10 s: the board may have lost power and restarted." above the hint, and `screen.log` says so; the Result's own
+  advice is the way back. A sleep while nothing runs is only logged.
+
+The clock words, the refused port and where the sleep's note shows are defaults taken while the owner was away
+(`docs/handoff.md` 8, item 7).
+
+The bottom panel is a keypad, Terminus at ×4 (42×16 cells; `internal/screen/keypad.go`). Outside a text box it has a
+tap button for each action of the hint (its key on top, its word under), three to a row, then Enter, Esc and `?` where
+the hint lacks them; on the lock's page, none. In a text box it is a QWERTY keyboard with a number row, Shift for one
+capital and a page of symbols, with Space, Tab, Esc, Enter and Backspace always on it. A password's keyboard looks the
+same and no key lights up when tapped, so nothing typed shows there. A key acts on a tap that went down and lifted
+inside it, once down 20 ms, so a ghost touch types nothing; a tap while the panels are dark does nothing. While locked
+or with the lid shut both panels are dark, their lights off, and a flash or setup carries on; `screen.log` notes the
+lid closing and opening.
+
 ## 5. Keys
 
 Outside text boxes every action is one plain key (S18), but one: holding Tab 3 s locks the screen (4), a held key the
@@ -403,6 +456,27 @@ key does anything but the unlock.
 | Any screen | Tab held 3 s: lock |
 | Locked | any key wakes the screen; then Tab, then Enter unlocks; nothing else |
 
+On the RG DS Plus the buttons send these keys (11; `internal/screen/gamepad.go`), and the bottom panel's tap buttons
+the rest:
+
+| Button | Key |
+| --- | --- |
+| A | Enter |
+| B | Esc; held 3 s, quit (as the Esc hold) |
+| X | `?` |
+| Y | `y`, never repeating |
+| L1, R1 | `b` and Space: a page back, a page on |
+| D-pad | the arrows; up and down repeat when held (after 450 ms, then every 50 ms) |
+| Select | Tab; held 3 s, lock |
+| Select + Start | Ctrl+C |
+| Return | Esc |
+| Power | lock (a short press) |
+| The lid | shut: both panels dark, what runs carries on; open: lit again |
+| Volume, the stick, Menu, L2, R2, L3 | nothing |
+
+Locked, any button wakes the panels, then Select, then A unlocks. Start pressed while Select is held cancels the
+lock's hold.
+
 ## 6. Flashing rules
 
 ### 6.1 Always
@@ -416,8 +490,11 @@ key does anything but the unlock.
   fit is refused with nothing sent.
 - Warn and ask under 30% battery, and when the battery can't be read (on the CardputerZero, told by
   `/proc/device-tree/model` naming "Raspberry Pi Compute Module 0" (the owner's answer, 11; to confirm on the device
-  in Phase 3), a fuel gauge that isn't listed counts as one that can't be read; only a PC has no battery).
+  in Phase 3), a fuel gauge that isn't listed counts as one that can't be read; only a PC has no battery). On the RG DS Plus the lower of its two gauges counts (the RK817
+  reads 7 to 9 points below the fuel gauge the menu shows), and it always has a battery.
 - Open every port for probing, flashing and setup exclusively (TIOCEXCL), so nothing else can open it mid-flash.
+  TIOCEXCL doesn't stop a program running as root, as everything on the RG DS Plus does (research U15); a scan of
+  `/proc` for another holder of the port isn't built (`docs/handoff.md` 8, item 7).
 - Follow the board across resets by its USB serial number or USB path, never by tty name alone.
 - Leave a tty touched at 1200 baud at 115200 when the flash ends, however it ends, so the next program to open and
   close it doesn't reboot the board into its bootloader. A stop during the touch, before DTR drops, sets the line
@@ -486,7 +563,7 @@ From `docs/meshcore-flashing.md` §7: 115200 8N1 raw, DTR asserted, each command
 reply, at most 128 bytes a command. The firmware's version (`ver`) picks the commands (`set path.hash.mode` only from
 v1.14.0; frequency floor 300 MHz before v1.15.0). `set radio` takes effect after `reboot`; everything else at once.
 The admin password is sent once, compared with the node's `password now: …` reply, and dropped. The clock is set with
-`time <unix>` only when the Zero's clock is NTP-synchronised; otherwise setup says it skipped it.
+`time <unix>` only when the device's clock (the Zero's, or the DS+'s) is NTP-synchronised; otherwise setup says it skipped it.
 
 The presets are a copy of MeshCore's 27 regional presets as served by `api.meshcore.nz` on 19 Nov 2026
 (`docs/meshcore-flashing.md` §7.8), built in so setup works with no network. The list isn't in MeshCore's repository
@@ -494,7 +571,9 @@ and has no stated licence; the owner chose the built-in copy knowing that.
 
 ## 8. What it saves
 
-All files are the owner's (0600 in 0700 folders), under its own name (S2).
+All files are the owner's (0600 in 0700 folders), under its own name (S2). On the RG DS Plus `~` is root's home,
+`/root`: the menu starts an Apps program with `HOME=/`, so meshflash takes the home `/etc/passwd` gives when neither
+`XDG_CONFIG_HOME` nor `XDG_CACHE_HOME` is set (the launch script, DS-2, sets them).
 
 | File | What |
 | --- | --- |
@@ -562,6 +641,8 @@ the backlight while the lock is dark; a panic while drawing replaces the last pi
 | `internal/catalog` | the catalog and releases, decoded in key order; versions resolved as `js/catalog.js` does; downloads with SHA-256; the saved copies |
 | `internal/serialport` | Linux tty: raw mode, baud, DTR/RTS, exclusive open; an interface with a fake for tests |
 | `internal/usbid` | sysfs scan and the USB ID table; candidates for a port |
+| `internal/device` | which device this is: the CardputerZero, the RG DS Plus or another (2) |
+| `internal/screen/wl` | a small Wayland client for the RG DS Plus's Weston (`golang.org/x/sys/unix` only), and `wltest`, a fake compositor for tests |
 | `internal/esp` | SLIP, ROM and stub commands, reset sequences, compressed write, MD5 |
 | `internal/nrfdfu` | the DFU ZIP and init packet, HCI/SLIP frames, the 1200-baud touch, the transfer |
 | `internal/nodecli` | the MeshCore serial CLI: `ver`, setup, read-back, version gates |
@@ -586,6 +667,13 @@ The flags are the kit's (`--screen`, `--screen-test`, `--font`, `--framebuffer`,
 flag ("meshflash screen") is refused with the usage and exit status 2. `screen.log` is started afresh on every run,
 0600 even over an older 0644 one, its first line "<name> <version> started <time>"; `--version` opens nothing.
 
+`internal/screen` also has the RG DS Plus's backend (DS-1): `RunPanels`, two windows on Weston, the gamepad, touch
+panel, power key and lid, the bottom panel's keypad, XRGB8888 and a glyph scale, and Terminus 6×12 built in (OFL,
+`THIRD_PARTY_NOTICES`). On the DS+ `--screen` draws on its two panels; `--wayland` (a compositor's socket),
+`--gamepad`, `--touch`, `--power-key` and `--return` (FIFOs of input events) are for testing there. The demo build
+connects there only to a socket `--wayland` names, never Weston's own (the default, or a link to it), so it never draws
+on the panels or switches their lights.
+
 ### 9.2 Install
 
 `make build-arm64` builds `dist/meshflash` (static, stripped, linux/arm64). `make deploy HOST=CardPuter` copies it to
@@ -609,6 +697,9 @@ sudo reboot
 (A reboot, because the launcher's user manager keeps the groups it started with.) Until then meshflash shows this
 command when it can't open a port.
 
+On the RG DS Plus meshflash runs as root, as every Apps program does, so no group is needed and the dialout commands
+never show.
+
 ### 9.4 Licence
 
 meshflash's own code is MIT. `THIRD_PARTY_NOTICES` lists what it ports or carries: the web flasher's logic (MIT,
@@ -627,8 +718,11 @@ Rastislav Vysoky), the DFU code (BSD-3-Clause, Nordic Semiconductor, through `li
   the reference's compressed stream; production uses Go's `compress/zlib`) and the added MD5 and status checks.
 - `js/catalog.js` run in Node over the saved catalog and releases gives the resolution golden the Go catalog must
   match.
-- Goldens of every screen at 53×14, 45×10 and 40×10 through the LCD parser (S10, S28), the lock page's too; race
-  tests; `gofmt`; arm64 vet (S31).
+- Goldens of every screen at 53×14, 45×10, 40×10 and 56×21 (the RG DS Plus's top panel, with its words) through the
+  LCD parser (S10, S28), the lock page's too, and of the DS+'s keypad; race tests; `gofmt`; arm64 vet (S31).
+- The RG DS Plus's backend runs against a fake Weston on a socket pair (`wltest`), recorded input events and fake
+  `/sys` trees, in virtual time; no test connects to a real compositor, reads a real input device or writes a real
+  backlight.
 - The screens' tests run on the test driver's own clock, timers and Job waits, and `internal/screen`'s held keys on a
   virtual clock: no real sleeps, but the kit's SIGTERM test's 200 ms in a child process and the copied
   `internal/screen` tests of the kit's own. No test touches a real backlight: a fake sysfs folder or none.
@@ -812,7 +906,8 @@ The RG DS Plus port (29 Nov 2026), the same way, one phase at a time (`docs/rgds
   research has each answer, and 11 the four choices.
 - **DS-1, backends against fakes.** The Wayland client and a fake compositor, the evdev readers (gamepad, touch, the
   power key and lid), the bottom panel's keys and keyboard, device detection, the battery and folders; goldens at
-  56×21; this spec made to say what differs on the DS Plus.
+  56×21; this spec made to say what differs on the DS Plus. Done 30 Nov 2026 (`docs/ds1-design.md`), with the
+  message after a sleep and 8.7.2's error too; the rumble on a key (8.3.4) was left out.
 - **DS-2, packaging and the PC demo.** The launch script, the icon (shown first), `make deploy-rgds`, a zip for the
   card; the demo drawing both panels into files.
 - **DS-3, on the device with the owner.** First drawing on the real Weston, then touch, then a real board.
@@ -932,3 +1027,7 @@ The RG DS Plus port (29 Nov 2026), the same way, one phase at a time (`docs/rgds
   the Power button (a short press locks) and checking the panels' look (pictures first) are rows in 11's table.
 - 30 Nov 2026, DS-1's pictures: the owner's answers on the panels' look, the hint line's button names, L1, R1 and
   Select, and the Return button are rows in 11's table.
+- 30 Nov 2026, DS-1 done (the code wins): 1, 2, 3, 4, 5, 6.1, 7, 8, 9, 10 and 12 say what differs on the RG DS Plus.
+  The defaults taken while the owner was away (the DS+'s clock words, a refused port, where the note after a sleep
+  shows, the messenger's file left as on the Zero, the port-holder scan not built) are `docs/handoff.md` 8, item 7,
+  and not yet rows in 11.
