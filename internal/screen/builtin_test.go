@@ -19,7 +19,7 @@ func TestBuiltinFont(t *testing.T) {
 		t.Errorf("a %d×%d font, want 6×12", f.W, f.H)
 	}
 	f.AddStandIns()
-	for _, r := range "AZaz09?▲▼●…▸" {
+	for _, r := range "AZaz09?▲▼●…▸←" { // ← is the bottom panel's Backspace (keypad.go)
 		if !f.Has(r) {
 			t.Errorf("no glyph for %q", r)
 		}
