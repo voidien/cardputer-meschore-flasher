@@ -6,7 +6,8 @@ The owner may read it too. The cloud session could never reach the T14 or the Ca
 as the owner allows (section 3). Until they answer, `SPEC.md` and `docs/phase3.md` stand: the owner runs every command.
 
 Since then (29 Nov 2026): Phase 3 passed on the device, and the owner chose to port meshflash to their Anbernic RG DS
-Plus. Section 10 says where that stands and what your next job is.
+Plus. DS-0's device-check tools were built and reviewed on 30 Nov, and haven't run on the DS+ yet. Section 10 says
+where that stands and what your next job is.
 
 ## 1. Start here
 
@@ -317,10 +318,11 @@ package's `doc.go` and `docs/meshcore-flashing.md`. Add a line under SPEC's "Cha
   `internal/esp`, `internal/nodecli` and `internal/nrfdfu`, and `internal/usbid`'s table and scan checks, all gated on
   `MESHFLASH_SAMPLES`. `make test` passes without them.
 
-## 10. The RG DS Plus port (29 Nov 2026)
+## 10. The RG DS Plus port (29 Nov 2026; DS-0's tools ready 30 Nov)
 
 The owner reports that Phase 3 passed in your session and the Cardputer flashes real boards. If the records of
-`docs/phase3.md` steps 8 and 9 aren't pushed, push them first: the branch's last record is step 7 (c3f9966).
+`docs/phase3.md` steps 8 and 9 aren't pushed, push them first: the branch's last record is step 7 (c3f9966). README's
+status line still says Phase 3 hasn't run on the Zero; change it when those records are in.
 
 The owner then chose to port meshflash to their Anbernic RG DS Plus, as one app for both devices:
 - the stock Anbernic Linux;
@@ -329,20 +331,48 @@ The owner then chose to port meshflash to their Anbernic RG DS Plus, as one app 
 - the gamepad mapped as `SPEC.md` §11's new table says.
 
 Read:
-- `SPEC.md` §11, the table "The RG DS Plus port's questions";
+- `SPEC.md` §11, the table "The RG DS Plus port's questions", whose last row, "DS-0's tools", holds the owner's
+  answers on the device check (29 and 30 Nov);
 - §12, the phases DS-0 to DS-3;
 - `docs/rgdsplus-research.md`: every fact with its source and label; section 7 is the device check, section 8 the
   choices;
-- `docs/rgds-ds0.md`: DS-0's runbook.
+- `docs/rgds-ds0.md`: DS-0's runbook, step by step, with who does what.
 
-Your next job is DS-0, the device check, in the runbook's order:
-- **What you run yourself.** `make device-check-rgds RGDS=root@<address>` is read-only, and you run it once the
-  owner has installed their SSH key (`ssh-copy-id`, password `root`, theirs to type).
-- **What runs only on the owner's go.** `make device-probe-rgds`, which installs, holds, releases or removes the
-  Apps probe.
-- **What the owner runs.** The `make device-hands-rgds STEP=...` steps, in their own terminal, because they prompt
-  live. You read what each saves under `dist/rgds-ds0/`.
+**DS-0's tools are built, reviewed twice and committed** (`scripts/device/check_rgds.py`, `rgdslib.py`,
+`test_rgds.py`, `rgds/meshflash-probe.sh`; `make test-rgds` runs their tests, on a fake DS+, with no ssh). They have
+never run against the real DS+ or over real ssh: expect first-run problems, read a failure's whole message, and fix a
+script as a commit like any other. `python3 scripts/device/check_rgds.py check --local` is a smoke test on the T14
+itself (it reads, refuses nothing, and says it isn't a DS+).
 
-Record each check's answer in `docs/rgdsplus-research.md`: change the labels of the facts it settles, and commit.
-Then ask the four choices that wait for it (research 8.5.2, 8.5.3, 8.5.4 and 8.7.2) with AskUserQuestion, report,
-and stop before DS-1.
+The owner's answers that shape the tools (SPEC §11's row):
+- the probe holds the menu away 15 minutes at most; its output file sits beside it on the TF1 card;
+- `WESTON_OUTPUT_FLOW`'s value is shown;
+- the DS+'s address is printed as the owner gives it, so the commands the words give can be pasted; any other address
+  the DS+ sends back is masked. **Never write the address in a committed file**: the research doc gets
+  `root@<address>`;
+- the touch step takes three taps (top-left, top-right, bottom-right);
+- Power is never pressed while the DS+ is awake; a short press is the last resort when it is asleep and the lid
+  didn't wake it (the tools' wake words, `rgdslib.WAKE`, give the lid, then a minute for the Wi-Fi, then Power);
+- the Auto Lock round asks the time Auto Lock is set to, and an idle shorter than that is "not measured";
+- the probe writes nothing more than its output file, its pid file and its signals log.
+
+Your next job is DS-0, in the runbook's order:
+1. **The owner, step 0:** `ssh-copy-id root@<address>` (the stock root password is `root`, theirs to type), then
+   `passwd` there (recommended). They tell you the address.
+2. **You, step 1:** `make device-check-rgds RGDS=root@<address>`. It is read-only, so you run it yourself. Read
+   `dist/rgds-ds0/check-*.log`.
+3. **On the owner's go, step 2:** `make device-probe-rgds RGDS=root@<address>` (install). The owner starts it from
+   Apps; you run the check again.
+4. **Step 3, with the owner at the DS+:** the `make device-hands-rgds STEP=...` steps, which the owner runs in their
+   own terminal, because they prompt live. You read what each saves under `dist/rgds-ds0/`. 3a, with the probe
+   holding: `ACTION=hold` (their go), then `buttons`, `touch`, `signals` and `lid`, then `ACTION=release` (their go).
+   3b, at the menu: `board`, `charger`, `settings`, `battery` and `weston` (the one step that connects to Weston, with
+   the owner watching both screens).
+5. **Step 4, on the owner's go:** `ACTION=remove`.
+6. **Step 5, you:** record each check's answer in `docs/rgdsplus-research.md` (the facts' labels changed, the source
+   "DS-0, <date>"), and commit. Ask the four choices that wait for it (research 8.5.2, 8.5.3, 8.5.4 and 8.7.2) with
+   AskUserQuestion, report, and stop before DS-1.
+
+Hard rules for the DS+ are in `CLAUDE.md`: never draw on a panel or connect to Weston unless the owner is watching;
+never write `/sys/class/anbernic_misc` or a backlight except in a step the runbook names, putting it back; anything that
+changes the DS+'s system (passwords, SSH keys, `/etc`, the menu's files) is the owner's.
