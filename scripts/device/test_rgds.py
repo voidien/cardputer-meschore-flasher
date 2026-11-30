@@ -57,6 +57,7 @@ SECRETS = {
     "UNIQSECRET42": "a Uniq (serial) line in /proc/bus/input/devices",
     "supersecret123": "a token assigned in a profile script",
     "SHADOWSECRET": "/etc/shadow",
+    "mydsplus-7f3a": "the DS+'s host name, in avahi-daemon's title",
 }
 
 
@@ -361,7 +362,8 @@ def build_ds_plus(root, modes=("1024x768", "1024x768"), touch=(1024, 768)):
     t.write("/etc/profile.d/myenv.sh", "export WESTON_OUTPUT_FLOW=horizontal\nexport XDG_RUNTIME_DIR=/var/run\n"
                                        "export MY_API_TOKEN=supersecret123\n")
     t.write("/etc/xdg/weston/weston.ini", "[core]\nidle-time=0\n[shell]\npanel-position=none\n")
-    t.write("/etc/ssl/certs/ca-certificates.crt", "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n" * 2)
+    t.write("/etc/ssl/certs/ca-certificates.crt", "".join("-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n"
+                                                          % b for b in ("AA==", "AQ==")))
     t.write("/etc/ssl/certs/abcd1234.0", "x")
     t.mkdir("/root")
     t.fifo("/root/.ssh/authorized_keys")
@@ -415,6 +417,7 @@ def build_ds_plus(root, modes=("1024x768", "1024x768"), touch=(1024, 768)):
                     "HOME=/root"), fds=("/dev/dri/card0", "/dev/input/event1", "socket:[123]"))
     t.proc(812, "dmenu.bin", ["/mnt/vendor/bin/dmenu.bin"], fds=("/dev/input/event5", "/dev/input/event0"))
     t.proc(4242, "bash", ["/bin/bash", rl.PROBE_SCRIPT])
+    t.proc(520, "avahi-daemon", ["avahi-daemon: running [mydsplus-7f3a.local]"])
     return t
 
 
@@ -534,8 +537,11 @@ class DSPlus(Base):
         self.assertIn("C4 U11 cdc_acm: CONFIG_USB_ACM=y, built in", self.lines)
         first = [i for i, l in enumerate(self.lines) if l.startswith("C4 U11")][0]
         self.assertLess(first, 12, "the serial drivers should lead the facts")
+        # A CH9102 isn't in ch341's table: it binds cdc_acm (docs/meshcore-flashing.md 6.2).
         self.has("C4 U12 [8.5.2] usb-serial: USB_SERIAL=y; CP210X=y FTDI_SIO=y PL2303=y",
-                 "CH341 not set: a CH340/CH9102 board would get no port")
+                 "CH341 not set: a CH340/CH340K board (1a86:7523, 7522) would get no port; a CH9102 (1a86:55d4) "
+                 "uses cdc_acm")
+        self.assertNotIn("C5 U10 U11 U12", self.text, "no =m driver: no plug-in line")
         self.has("C5 U10 MODULES=y", "/lib/modules: 2 .ko (RTL8821CS.ko hci_uart.ko)",
                  "/usr/lib/modules: same as /lib/modules", "loaded: 8821cs",
                  "usb drivers: cdc_acm hub", "usb-serial: cp210x")
@@ -595,7 +601,9 @@ class DSPlus(Base):
         self.has("/mnt/sdcard: nothing mounted there", "/userdata ", "/mnt/mmc ")
         self.has("HOME=/root (/etc/passwd says /root); /root/.config: no; /root/.cache: no; /root/.ssh: d")
         self.has("sshd_config: PermitRootLogin yes; PasswordAuthentication yes (commented); sshd sshd(250)")
-        self.has("CA: /etc/ssl/certs/ca-certificates.crt, 2 certs, 0 kB: Go reads it", "/etc/ssl/certs: 2 entries")
+        self.has("CA: Go would have 2 roots: 2 from /etc/ssl/certs/ca-certificates.crt (0 kB), 0 more from "
+                 "/etc/ssl/certs (2 entries), no /etc/pki/tls/certs")
+        self.assertNotIn("8.7.2 decides", self.text)
         self.has("HEAD: flasher.meshcore.io HTTP 200 | zephcore.meshcore.dev HTTP 200 | github.com HTTP 200")
         self.has("C30 L22 L25 clock: the DS+ said", "adjtimex not asked", "RTC rk808-rtc 2026-11-29 10:00:00",
                  "time sync: ntpd(300)")
@@ -628,8 +636,9 @@ class DSPlus(Base):
         self.has("beside it: dmenu.bin no, loadapp 345, subscreen 900, portsCtrl no, weston 412; lcdswap=0 lcdoff=0 "
                  "tpctrl=1 runapp=1")
         self.has("C15 I15 L22 input/DRM holders: weston(412) dri/card0,input/event1; Wi-Fi: connected enabled")
-        self.has("C16 I17 I21 hold flag: on; probe pid 4242: running; signals: 1764410000 TERM; ignored when started: "
-                 "QUIT; its last hold: 1764410000 TERM")
+        # QUIT is bash's own: never named as ignored when it started.
+        self.has("C16 I17 I21 hold flag: on; probe pid 4242: running; signals: 1764410000 TERM; its last hold: "
+                 "1764410000 TERM")
         env = self.r["probe"]["out"]["env"]
         self.assertEqual(env["names_only"], ["SECRET_PROBE_VAR"])
         self.assertNotIn("SECRET_PROBE_VAR", env["values"])
@@ -670,6 +679,26 @@ class DSPlus(Base):
         self.assertTrue(dev["gate"]["ok"])
         self.assertIn("/etc/init.d/S60launch", dev["raw"])
         self.assertEqual(j["pc"]["stamp"], "test")
+
+    def test_who_has_the_devices_open(self):
+        # C21's own line, from this ssh (C15 has the same inside an app).
+        self.has("C21 I15 I19 who has them open now (from this ssh; C15 says inside an app): event0 dmenu.bin(812); "
+                 "event1 weston(412); event5 dmenu.bin(812); DRM card0 weston(412)")
+
+    def test_avahi_title_masked(self):
+        # avahi-daemon titles itself "avahi-daemon: running [<name>.local]": the name never leaves the DS+.
+        self.assertEqual([p["cmdline"] for p in self.r["C26"]["avahi"]], ["avahi-daemon: running [<hostname>]"])
+        self.has("avahi avahi-daemon(520)")
+
+    def test_readers_not_read_are_not_nobody(self):
+        r = json.loads(json.dumps(self.r))
+        r.pop("C21")
+        r["errors"]["deadline"] = "the check ran out of its 150 s and stopped there"
+        text = "\n".join(cr.summarize(r, {"t0": time.time() - 1, "t1": time.time()}))
+        self.assertIn("C21 I15 I19 who has the input and DRM devices open: not read (see errors)", text)
+        self.assertIn("event5 'ANBERNIC-rk3568-keys' (readers not read)", text)
+        self.assertIn("DRM held by ? (C21 not read)", text)
+        self.assertNotIn("nobody", text)
 
 
 class Gate(Base):
@@ -1192,8 +1221,10 @@ class ProbeActions(Base):
         code, said = self.probe("hold")
         self.assertEqual(code, 0, said)
         self.assertTrue(os.path.isfile(self.root + rl.HOLD))
-        self.assertIn("Now on the DS+: Applications -> Apps -> meshflash-probe.", said)
-        self.assertIn("The probe isn't installed yet", said)
+        # Not installed: the install first, and no word of starting what Apps doesn't list yet.
+        self.assertNotIn("Now on the DS+", said)
+        self.assertIn("The probe isn't installed yet: make device-probe-rgds ACTION=install RGDS=root@<address> "
+                      "first, then start it from Apps", said)
         self.assertEqual(changed(before, snapshot(self.root)), ["tmp/meshflash-ds0", "tmp/meshflash-ds0/hold"])
         code, said = self.probe("release")
         self.assertEqual(code, 0, said)
@@ -1303,8 +1334,11 @@ class TouchAndButtons(unittest.TestCase):
         cs = tc.close()
         self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 2), ((14, 10), 1), ((1010, 760), 2)])
         self.assertTrue(tc.protocol(TOUCH_AXES).startswith("B (slots and tracking IDs"))
+        # Two taps on one diagonal can't tell unrotated from swapped: the words say so.
         self.assertEqual(cr.corner_words(cs, TOUCH_AXES), "first tap at (12,9), last at (1010,760) of 1024x768: "
-                                                          "unrotated, as expected (about (0,0) and (1023,767))")
+                                                          "as expected (about (0,0) and (1023,767)): unrotated, or "
+                                                          "X and Y swapped (two taps on one diagonal can't tell "
+                                                          "those apart)")
         self.assertIn("both axes flipped", cr.corner_words([cs[2], cs[0]], TOUCH_AXES))
 
     def test_protocol_a(self):
@@ -1618,8 +1652,9 @@ class Words(unittest.TestCase):
 
 
 class ProtocolA(unittest.TestCase):
-    """The stock gt9xx (Rockchip's, GTP_ICS_SLOT_REPORT 0): BTN_TOUCH once, then each frame X Y MAJOR WIDTH
-    TRACKING_ID SYN_MT_REPORT SYN, unfiltered; the lift is BTN_TOUCH 0 and SYN."""
+    """Protocol A as Rockchip's gt9xx sends it with GTP_ICS_SLOT_REPORT 0 (whether the stock driver does is what
+    C24 finds out): BTN_TOUCH once, then each frame X Y MAJOR WIDTH TRACKING_ID SYN_MT_REPORT SYN, unfiltered; the
+    lift is BTN_TOUCH 0 and SYN."""
 
     def feed(self, evs):
         tc = cr.Touches()
@@ -1637,7 +1672,8 @@ class ProtocolA(unittest.TestCase):
         tc, cs = self.feed(evs)
         self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 4), ((1010, 760), 3)])
         self.assertTrue(tc.protocol({}).startswith("A (SYN_MT_REPORT frames, tracking IDs in each"))
-        self.assertIn("unrotated, as expected", cr.corner_words(cs, TOUCH_AXES))
+        self.assertIn("as expected (about (0,0) and (1023,767)): unrotated, or X and Y swapped",
+                      cr.corner_words(cs, TOUCH_AXES, tc.real, tc.rule()))
 
     def test_gt9xx_ghost(self):
         evs = [(1, 330, 1)] + self.frame(500, 400) + [(1, 330, 0), SYN, (1, 330, 1)] + self.frame(20, 20) + \
@@ -1654,6 +1690,7 @@ class ProtocolA(unittest.TestCase):
                          [((100, 100), (102, 100), 3), ((900, 700), (901, 700), 2)])
 
     def test_protocol_b_same_id_again(self):
+        # Not a stream the kernel sends (with slots it drops a repeated TRACKING_ID): only the parser's own rule.
         evs = [(3, 47, 0), (3, 57, 5), (3, 53, 12), (3, 54, 9), SYN, (3, 57, 5), (3, 53, 13), SYN, (3, 57, -1), SYN]
         tc, cs = self.feed(evs)
         self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 2)])
@@ -1784,7 +1821,9 @@ class HandsFlows(Base):
                       summary)
         self.assertIn("C19 stopped before 'B': you stopped it", summary)
         self.assertIn("C19 not asked: B, X, Y", summary)
-        self.assertIn("C19 C16 the probe after Menu and Return: ENDED: the time limit (900 s) passed", summary)
+        self.assertIn("C19 C16 the probe at the end: ENDED: the time limit (900 s) passed (Menu and Return not "
+                      "pressed: nothing about I17)", summary)
+        self.assertNotIn("after Menu", summary)
 
     def test_signals_with_the_auto_lock_round_skipped(self):
         self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
@@ -1894,8 +1933,10 @@ class ProbeShells(Base):
         self.assertTrue(d["marked"] and d["complete"], self.output())
         self.assertTrue(d["sections"]["shell"][0].startswith("not bash: run by sh"))
         code, printed = report(run_device(self.root), self.out)
-        self.assertIn("C15 L3 the menu did NOT run the probe through its #!/bin/bash line (not bash: run by sh",
-                      printed)
+        self.assertIn("C15 L3 the probe didn't run under bash: not bash: run by sh", printed)
+        self.assertIn("C15 L3 so: the menu ran it with sh: the launch script must be plain sh", printed)
+        self.assertIn("C15 L3 and the probe can't hold, so 3a can't run: stop before 3a", printed)
+        self.assertIn(", argv dash %s" % (self.root + rl.PROBE_SCRIPT), d["sections"]["shell"][0])
 
     def test_never_writes_outside_the_apps_folder(self):
         other = self.root + "/mnt/vendor/ctrl/meshflash-probe.sh"
@@ -1948,12 +1989,20 @@ class ProbeActionsMore(ProbeActions):
         self.t.write("/proc/mounts", m)
         code, said = self.probe("hold")
         self.assertEqual(code, 0, said)
+        # At hold the folder holds the flag 3a needs: no command to delete it, only where it comes.
         self.assertIn("/tmp is NOT memory here (it is on /, which is ext4), so what DS-0 left there stays after a "
-                      "restart: hold. To delete it (your call): ssh root@<address> rm -r /tmp/meshflash-ds0", said)
+                      "restart: hold. Step 4 (make device-probe-rgds ACTION=remove RGDS=root@<address>) gives the "
+                      "command to delete it, once 3a is done.", said)
+        self.assertNotIn("rm -r", said)
+        self.assertNotIn("rm -r", self.probe("release")[1])
+        self.assertEqual(self.probe("hold")[0], 0)
         self.assertEqual(self.probe("install")[0], 0)
+        self.t.write(rl.WORK + "/touch-tpctrl.txt", "1\n")
         code, said = self.probe("remove")
         self.assertIn("The hold flag /tmp/meshflash-ds0/hold is still on", said)
         self.assertIn("/tmp is NOT memory here", said)
+        self.assertIn("To delete it (your call): ssh root@<address> rm -r /tmp/meshflash-ds0 (look first: "
+                      "touch-tpctrl.txt holds a tpctrl value the touch step couldn't confirm it put back)", said)
 
     def test_programs_run_with_dash_b(self):
         self.assertEqual(self.probe("hold")[0], 0)
@@ -1970,6 +2019,690 @@ class ProbeActionsMore(ProbeActions):
             pass
         s.close(5)
         self.assertEqual(s.failure(), rl.NO_PYTHON)
+
+    def test_hold_with_someone_elses_file(self):
+        self.t.write(rl.PROBE_SCRIPT, "#!/bin/bash\necho my own app\n")
+        code, said = self.probe("hold")
+        self.assertEqual(code, 0, said)
+        self.assertIn("A file that isn't the probe's is at %s: make device-probe-rgds ACTION=install "
+                      "RGDS=root@<address> refuses and shows it" % rl.PROBE_SCRIPT, said)
+        self.assertNotIn("isn't installed yet", said)
+        self.assertNotIn("Now on the DS+", said)
+
+    def test_install_with_the_hold_flag_on(self):
+        self.assertEqual(self.probe("hold")[0], 0)
+        code, said = self.probe("install")
+        self.assertEqual(code, 0, said)
+        self.assertIn("The hold flag is on, so it writes meshflash-probe.txt beside itself and then keeps running",
+                      said)
+        self.assertNotIn("ends within a few seconds", said)
+
+    def test_refused_while_running_says_what_next(self):
+        self.assertEqual(self.probe("install")[0], 0)
+        self.assertEqual(self.probe("hold")[0], 0)
+        self.t.write(rl.PROBE_PID, "4242\n")  # the tree's process 4242 runs the probe
+        for action in ("install", "remove"):
+            code, said = self.probe(action)
+            self.assertEqual(code, 1, said)
+            self.assertIn("Release it first: make device-probe-rgds ACTION=release RGDS=root@<address>, wait for "
+                          "the menu, then run this again.", said)
+        code, said = self.probe("release")  # --fake: no 5 s wait, and the fake process stays
+        self.assertIn("set it back in Settings once the menu is back", said)
+        code, said = self.probe("remove")
+        self.assertEqual(code, 1, said)
+        self.assertIn("The hold flag is already off, so the probe should have ended: wait for the menu", said)
+        self.assertNotIn("Release it first", said)
+
+    def test_a_fifo_at_the_pid_file_blocks_nothing(self):
+        self.t.fifo(rl.PROBE_PID)
+        code, said = self.probe("install")
+        self.assertEqual(code, 0, said)
+
+
+
+# ---- the second review's findings ----
+
+def probe_tree(test):
+    """A fake DS+ with the real probe in Apps and none of its files yet (as ProbeRun builds it)."""
+    test.root = os.path.realpath(test.root)
+    test.t = build_ds_plus(test.root)
+    for p in (rl.PROBE_OUT, rl.PROBE_PID, rl.PROBE_SIGNALS, rl.HOLD):
+        os.remove(test.root + p)
+    os.remove(test.root + rl.PROBE_SCRIPT)
+    shutil.copy(PROBE_SH, test.root + rl.PROBE_SCRIPT)
+
+
+def plain_shells():
+    """The plain shells here the DS+'s menu might use: busybox ash (the DS+'s own /bin/sh) and dash."""
+    return [sh for sh, there in ((["busybox", "ash"], shutil.which("busybox")), (["dash"], shutil.which("dash")))
+            if there]
+
+
+def run_flow(test, step, answers):
+    """A whole hands step through do_hands, as HandsFlows runs one."""
+    h = scripted(step, test.root, test.out, answers)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = cr.do_hands(argparse.Namespace(step=step, host=None), h=h)
+    return code, "\n".join(h.summary), buf.getvalue()
+
+
+SIGNAL_TICK = ("#!/bin/sh\nR=%s\nn=$(cat \"$R/.fake-run/count\" 2>/dev/null || echo 0)\nn=$((n + 1))\n"
+               "echo $n > \"$R/.fake-run/count\"\ncase $n in\n1) kill -TERM $PPID ;;\n2) kill -HUP $PPID ;;\n"
+               "3) kill -INT $PPID ;;\n*) rm -f \"$R%s\" ;;\nesac\n")
+
+
+class ProbeUnderSh(Base):
+    """The probe run or sourced by a plain sh, and what the check and the hands steps make of it."""
+
+    def setUp(self):
+        super().setUp()
+        probe_tree(self)
+        self.env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "MESHFLASH_PROBE_ROOT": self.root}
+        self.shells = plain_shells()
+        if not self.shells:
+            self.skipTest("no busybox or dash here")
+
+    def sh(self, args, cwd):
+        return subprocess.run(args, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT,
+                              cwd=cwd)
+
+    def output(self):
+        with open(self.root + rl.PROBE_OUT) as f:
+            return f.read()
+
+    def test_sourced_by_a_launcher_elsewhere_the_launcher_goes_on(self):
+        launcher = "/mnt/vendor/ctrl/launch-test"
+        self.t.write(launcher, '. "$1"\necho "launcher goes on: $?"\n', 0o755)
+        for sh in self.shells:
+            before = snapshot(self.root)
+            p = self.sh(sh + [self.root + launcher, self.root + rl.PROBE_SCRIPT], self.root + "/mnt/vendor/ctrl")
+            self.assertEqual(p.returncode, 0, (sh, p.stderr))
+            self.assertIn(b"launcher goes on: 5", p.stdout, sh)  # not started from Apps: nothing written
+            self.assertEqual(snapshot(self.root), before, sh)
+
+    def test_sourced_from_apps_writes_and_the_launcher_goes_on(self):
+        for sh in self.shells:
+            p = self.sh(sh + ["-c", '. ./meshflash-probe.sh; echo "launcher goes on: $?"'], self.root + rl.APPS)
+            self.assertIn(b"launcher goes on: 0", p.stdout, (sh, p.stderr))
+            shell = rl.LIB["parse_probe"](self.output())["sections"]["shell"][0]
+            self.assertTrue(shell.startswith("not bash: run by sh"), shell)
+            self.assertIn("-c . ./meshflash-probe.sh", shell, "its argv shows it was sourced")
+            os.remove(self.root + rl.PROBE_OUT)
+
+    def test_run_by_sh_still_ends_its_own_way(self):
+        other = self.root + "/mnt/vendor/ctrl/meshflash-probe.sh"
+        shutil.copy(PROBE_SH, other)
+        for sh in self.shells:
+            self.assertEqual(self.sh(sh + [other], self.root + "/mnt/vendor/ctrl").returncode, 5, sh)
+            self.t.write(rl.PROBE_OUT, "my notes\n")
+            self.assertEqual(self.sh(sh + [self.root + rl.PROBE_SCRIPT], self.root).returncode, 3, sh)
+            self.assertEqual(self.output(), "my notes\n")
+            os.remove(self.root + rl.PROBE_OUT)
+            p = self.sh(sh + [self.root + rl.PROBE_SCRIPT], self.root)
+            self.assertEqual(p.returncode, 0, (sh, p.stderr))
+            os.remove(self.root + rl.PROBE_OUT)
+
+    def test_the_check_says_only_what_it_recorded(self):
+        self.assertEqual(self.sh(self.shells[0] + [self.root + rl.PROBE_SCRIPT], self.root).returncode, 0)
+        code, printed = report(run_device(self.root), self.out)
+        self.assertIn("C15 L4 L5 L6 L7 L8 D4 D21 I15 L22 not recorded: the probe wrote only its shell line", printed)
+        for made_up in ("beside it:", "weston no", "input/DRM holders", "stdout ->"):
+            self.assertNotIn(made_up, printed)
+
+    def test_l3_lines_fit_and_say_what_each_case_means(self):
+        stock = "not bash: run by sh, $0=%s, argv sh %s" % (rl.PROBE_SCRIPT, rl.PROBE_SCRIPT)
+        busy = "not bash: run by sh, $0=%s, argv /bin/bash %s" % (rl.PROBE_SCRIPT, rl.PROBE_SCRIPT)
+        for shell, c27, want in (
+                (stock, {}, "so: the menu ran it with sh: the launch script must be plain sh"),
+                (stock, {"bash": {"real": "busybox"}}, "so: /bin/bash is busybox here"),
+                (busy, {}, "so: /bin/bash is busybox here"),
+                ("sourced by bash 5.2.21(1)-release, $0=/mnt/vendor/ctrl/dmenu_ln", {},
+                 "may use bash but must not exit or exec")):
+            L = cr.Lines()
+            cr.s_probe(L, {"C27": c27, "probe": {"script": {"type": "file"}, "script_marked": True, "out": {
+                "marked": True, "complete": True, "sections": {"shell": [shell], "end": []}}}})
+            text = "\n".join(L.lines)
+            self.assertIn(want, text)
+            self.assertIn("C15 L3 and the probe can't hold, so 3a can't run", text)
+            for line in L.lines:
+                self.assertFalse(line.endswith("..."), "cut at LINE_MAX: " + line)
+
+    def test_read_by_bash_on_stdin(self):
+        # No file of its own: from Apps as the working folder it writes its shell line alone, quietly, and never
+        # holds; from anywhere else it writes nothing.
+        self.t.write(rl.HOLD, "")
+        with open(PROBE_SH, "rb") as f:
+            body = f.read()
+        for cmd in (["bash"], ["bash", "-s"], ["bash", "-c", body.decode()]):
+            p = subprocess.run(cmd, input=body, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=TIMEOUT, cwd=self.root + rl.APPS)
+            self.assertEqual((p.returncode, p.stderr), (0, b""), cmd[:2])
+            d = rl.LIB["parse_probe"](self.output())
+            self.assertTrue(d["sections"]["shell"][0].startswith("not a file: bash "), d["sections"])
+            self.assertEqual(sorted(d["sections"]), ["end", "shell"])
+            self.assertLessEqual(len(d["sections"]["shell"][0]), 200)
+            self.assertFalse(os.path.exists(self.root + rl.PROBE_PID), "it never holds")
+            os.remove(self.root + rl.PROBE_OUT)
+            before = snapshot(self.root)
+            p = subprocess.run(cmd, input=body, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=TIMEOUT, cwd=self.root + "/mnt/vendor/ctrl")
+            self.assertEqual(p.returncode, 5, cmd[:2])
+            self.assertEqual(snapshot(self.root), before, cmd[:2])
+
+    def test_the_check_reads_a_stdin_run(self):
+        shell = "not a file: bash 5.2.21(1)-release read it (stdin or -c), $0=bash, argv bash"
+        L = cr.Lines()
+        cr.s_probe(L, {"probe": {"script": {"type": "file"}, "script_marked": True, "out": {
+            "marked": True, "complete": True, "sections": {"shell": [shell], "end": []}}}})
+        text = "\n".join(L.lines)
+        self.assertIn("C15 L3 the probe didn't run under bash: " + shell, text)
+        self.assertIn("can't find its own folder from $0 or BASH_SOURCE", text)
+        self.assertIn("C15 L3 and the probe can't hold, so 3a can't run", text)
+        self.assertNotIn("stdout ->", text)
+        for line in L.lines:
+            self.assertFalse(line.endswith("..."), "cut at LINE_MAX: " + line)
+
+    def test_3a_says_it_cannot_run(self):
+        self.t.write(rl.HOLD, "")
+        self.assertEqual(self.sh(self.shells[0] + [self.root + rl.PROBE_SCRIPT], self.root).returncode, 0)
+        for step in ("buttons", "touch", "signals", "lid"):
+            code, summary, printed = run_flow(self, step, [])
+            self.assertEqual(code, 2, summary)
+            self.assertIn("Not started: the probe's last run wasn't under bash (C15 L3: not bash: run by sh", summary)
+            self.assertNotIn("Applications -> Apps", summary, "starting it again would only do the same")
+
+
+class ProbeFiles(Base):
+    """probe.pid and probe-signals.txt as something else than a plain file, and a probe started in the background."""
+
+    def setUp(self):
+        super().setUp()
+        probe_tree(self)
+        self.env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "MESHFLASH_PROBE_ROOT": self.root}
+
+    def run_probe(self, cmd=None):
+        return subprocess.run(cmd or ["bash", self.root + rl.PROBE_SCRIPT], env=self.env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=TIMEOUT, preexec_fn=default_signals,
+                              cwd=self.root + rl.APPS)
+
+    def output(self):
+        with open(self.root + rl.PROBE_OUT) as f:
+            return rl.LIB["parse_probe"](f.read())
+
+    def test_the_probe_doesnt_hold_on_a_fifo(self):
+        self.t.write(rl.HOLD, "")
+        self.t.write("/.fake-run/limit", "3\n")
+        for name in (rl.PROBE_PID, rl.PROBE_SIGNALS):
+            self.t.fifo(name)
+            p = self.run_probe()  # blocked on the FIFO, it would run out of TIMEOUT
+            self.assertEqual(p.returncode, 0, p.stderr)
+            d = self.output()
+            self.assertTrue(d["complete"])
+            self.assertNotIn("hold", d["order"], name)
+            os.remove(self.root + name)
+
+    def test_nothing_reads_a_fifo(self):
+        self.t.fifo(rl.PROBE_PID)
+        self.t.fifo(rl.PROBE_SIGNALS)
+        r = run_device(self.root)
+        self.assertEqual(r["errors"], {})
+        self.assertIsNone(r["probe"]["pid"])
+        self.assertIsNone(r["probe"]["signals"])
+        st = rl.run_local(rl.hands_source("A, G = start()\nfinish(probe_state())\n"), ["--root", self.root, "--fake"],
+                          timeout=TIMEOUT)
+        self.assertIsNone(st["pid"])
+        self.assertFalse(st["alive"])
+
+    @unittest.skipUnless(shutil.which("dash"), "no dash here")
+    def test_int_ignored_when_started_in_the_background(self):
+        # A non-interactive sh starts `app &` with INT and QUIT ignored, and a shell can't trap a signal it was
+        # started with ignored: INT never reaches the probe's log, and the summaries say why.
+        self.t.write(rl.HOLD, "")
+        self.t.write("/.fake-run/tick", SIGNAL_TICK % (shlex.quote(self.root), rl.HOLD), 0o755)
+        self.t.write("/.fake-run/limit", "900\n")
+        p = self.run_probe(["dash", "-c", 'bash "$1" & wait', "sh", self.root + rl.PROBE_SCRIPT])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(self.root + rl.PROBE_SIGNALS) as f:
+            self.assertEqual([l.split()[1] for l in f.read().splitlines() if l], ["TERM", "HUP"])
+        d = self.output()
+        self.assertIn("INT", cr.sig_ignored(d["sections"]["self"]))
+        code, printed = report(run_device(self.root), self.out)
+        self.assertIn("ignored when started (its trap can't catch those): INT", printed)
+        st = rl.run_local(rl.hands_source("A, G = start()\nfinish(probe_state())\n"), ["--root", self.root, "--fake"],
+                          timeout=TIMEOUT)
+        self.assertIn("INT", st["ignored"])
+
+
+class HostMasking(Base):
+    """A DS+ given by name (root@<name>.local): ssh's own words name the bare host, and it never shows."""
+
+    HOST = "root@mydsplus-7f3a.local"
+    ERRS = ("ssh: Could not resolve hostname mydsplus-7f3a.local: Name or service not known",
+            "ssh: connect to host mydsplus-7f3a.local port 22: Connection refused",
+            "ssh: connect to host mydsplus-7f3a.local port 22: No route to host",
+            "ssh: connect to host mydsplus-7f3a.local port 22: Connection timed out",
+            "No ED25519 host key is known for mydsplus-7f3a.local and you have requested strict checking.\n"
+            "Host key verification failed.",
+            "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nOffending ECDSA key in "
+            "/home/u/.ssh/known_hosts:3\n  remove with:\n  ssh-keygen -f \"/home/u/.ssh/known_hosts\" -R "
+            "\"mydsplus-7f3a.local\"\nHost key for mydsplus-7f3a.local has changed and you have requested strict "
+            "checking.")
+
+    def test_ssh_words(self):
+        for err in self.ERRS:
+            w = rl.why_ssh_failed(self.HOST, 255, err)
+            self.assertNotIn("mydsplus-7f3a", w, err)
+            self.assertIn("<address>", w, err)
+
+    def test_whole_names_only(self):
+        self.assertEqual(rl.mask_host("ssh: Could not resolve hostname ds: no; words, rgds-ds0", "ds"),
+                         "ssh: Could not resolve hostname <address>: no; words, rgds-ds0")
+        self.assertEqual(rl.mask_host("root@ds: Permission denied", "root@ds"), "root@<address>: Permission denied")
+        self.assertEqual(rl.mask_host(rl.HOST_HELP, "root@anbernic.local"), rl.HOST_HELP,
+                         "the help's own example stays")
+
+    def test_failures_through_ssh(self):
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "ssh"), "w") as f:
+            f.write("#!/bin/sh\necho '%s' >&2\nexit 255\n" % self.ERRS[0])
+        os.chmod(os.path.join(bindir, "ssh"), 0o755)
+        with mock.patch.dict(os.environ, {"PATH": bindir + os.pathsep + os.environ.get("PATH", "")}):
+            with self.assertRaises(dl.Failed) as e:
+                rl.run_device(self.HOST, "pass\n", timeout=10)
+            self.assertNotIn("mydsplus-7f3a", str(e.exception))
+            q = queue.Queue()
+            s = rl.Session(self.HOST, rl.hands_source(cr.TOUCH), [], q)
+            while q.get(timeout=TIMEOUT)[0] != "eof":
+                pass
+            s.close(5)
+            self.assertIn("<address>", s.failure())
+            self.assertNotIn("mydsplus-7f3a", s.failure())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = cr.do_check(argparse.Namespace(local=False, host=self.HOST, no_net=True), out=self.out)
+        self.assertEqual(code, 1)
+        self.assertIn("This PC can't find that host name", buf.getvalue())
+        self.assertNotIn("mydsplus-7f3a", buf.getvalue() + "\n".join(self.outputs()))
+
+
+class CheckEdgesMore(Base):
+    """The check's lines for the kernel's serial modules, the CA roots and the probe not run yet."""
+
+    PEM = "-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n"
+
+    def summary(self):
+        r = run_device(self.root)
+        code, printed = report(r, self.out)
+        self.assertEqual(code, 0)
+        self.assertEqual(r["errors"], {})
+        return r, printed
+
+    def config(self, t, *repl):
+        c = CONFIG
+        for a, b in repl:
+            c = c.replace(a, b)
+        t.write("/proc/config.gz", gzip.compress(c.encode()))
+
+    def test_ch341_module_missing(self):
+        t = build_ds_plus(self.root)
+        self.config(t, ("# CONFIG_USB_SERIAL_CH341 is not set", "CONFIG_USB_SERIAL_CH341=m"))
+        r, printed = self.summary()
+        self.assertIn("CH341=m but NO module file: a CH340/CH340K board would get no port", printed)
+        self.assertIn("C5 U10 U11 U12 the =m drivers (CH341) on plug-in: no /lib/modules/6.1.141/modules.alias "
+                      "(modules.dep missing too), so nothing loads them when a board is plugged in", printed)
+
+    def test_modules_in_a_flat_folder(self):
+        t = build_ds_plus(self.root)
+        self.config(t, ("# CONFIG_USB_SERIAL_CH341 is not set", "CONFIG_USB_SERIAL_CH341=m"),
+                    ("CONFIG_USB_ACM=y", "CONFIG_USB_ACM=m"))
+        t.write("/lib/modules/ch341.ko", b"\0ko")
+        t.write("/lib/modules/cdc-acm.ko", b"\0ko")
+        r, printed = self.summary()
+        self.assertIn("CH341=m (file ch341.ko, not loaded now)", printed)
+        self.assertIn("the =m drivers (USB_ACM CH341) on plug-in: no /lib/modules/6.1.141/modules.alias", printed)
+        t.write("/lib/modules/6.1.141/modules.alias", "alias usb:v1A86p7523d*dc*dsc*dp*ic*isc*ip*in* ch341\n")
+        r, printed = self.summary()
+        self.assertIn("/lib/modules/6.1.141/modules.alias is there, so modprobe can load them", printed)
+
+    def test_roots_from_the_folder_alone(self):
+        t = build_ds_plus(self.root)
+        os.remove(self.root + "/etc/ssl/certs/ca-certificates.crt")
+        for n, b in (("a.pem", "AA=="), ("b.pem", "AQ=="), ("c.pem", "Ag==")):
+            t.write("/etc/ssl/certs/" + n, self.PEM % b)
+        t.link("/etc/ssl/certs/1234abcd.0", "a.pem")  # a hash link beside it: Go skips it
+        r, printed = self.summary()
+        self.assertIn("CA: Go would have 3 roots: no bundle file reads, 3 more from /etc/ssl/certs (5 entries)",
+                      printed)
+        self.assertNotIn("8.7.2 decides", printed)
+        self.assertEqual(r["C29"]["dirs"]["/etc/ssl/certs"]["cert_files"], 3)
+
+    def test_a_dangling_bundle_is_skipped(self):
+        t = build_ds_plus(self.root)
+        os.remove(self.root + "/etc/ssl/certs/ca-certificates.crt")
+        t.link("/etc/ssl/certs/ca-certificates.crt", "../gone/ca-certificates.crt")
+        t.write("/etc/ssl/cert.pem", self.PEM % "AA==" + self.PEM % "AQ==")
+        r, printed = self.summary()
+        self.assertEqual(r["C29"]["go_reads"], "/etc/ssl/cert.pem")
+        self.assertIn("CA: Go would have 2 roots: 2 from /etc/ssl/cert.pem (0 kB)", printed)
+        self.assertIn("C29 L24 Go skips /etc/ssl/certs/ca-certificates.crt: there, but it doesn't read (a dangling "
+                      "link?)", printed)
+
+    def test_the_folder_repeats_the_bundle(self):
+        t = build_ds_plus(self.root)  # its bundle holds AA== and AQ==
+        t.write("/etc/ssl/certs/a.pem", self.PEM % "AA==")
+        t.write("/etc/ssl/certs/c.pem", self.PEM % "Ag==")
+        r, printed = self.summary()
+        self.assertIn("CA: Go would have 3 roots: 2 from /etc/ssl/certs/ca-certificates.crt (0 kB), 1 more from "
+                      "/etc/ssl/certs (4 entries)", printed)
+
+    def test_no_roots_at_all(self):
+        build_ds_plus(self.root)
+        os.remove(self.root + "/etc/ssl/certs/ca-certificates.crt")
+        r, printed = self.summary()
+        self.assertIn("CA: Go would have NO roots (8.7.2 decides what meshflash does): no bundle file reads, 0 more "
+                      "from /etc/ssl/certs (1 entry), no /etc/pki/tls/certs", printed)
+
+    def test_ssl_cert_names_on_a_line_of_their_own(self):
+        build_ds_plus(self.root)
+        a = argparse.Namespace(no_net=False, local=False)
+        r = rl.run_local(cr.SOURCE, cr.device_args(a, root=self.root, fake=True), timeout=TIMEOUT,
+                         env=dict(ENV, SSL_CERT_FILE="/x/ca.pem"))
+        code, printed = report(r, self.out)
+        self.assertIn("C29 L24 set in this ssh login's environment: SSL_CERT_FILE (Go reads SSL_CERT_FILE and "
+                      "SSL_CERT_DIR in place of its own lists)", printed)
+        self.assertNotIn("/x/ca.pem", printed)
+        ca = [l for l in printed.splitlines() if l.startswith("C29 L23 L24")][0]
+        self.assertTrue(ca.endswith("no /etc/pki/tls/certs"), ca)
+
+    def test_installed_but_no_output_says_what_next(self):
+        build_ds_plus(self.root)
+        os.remove(self.root + rl.PROBE_OUT)
+        r, printed = self.summary()
+        self.assertIn("C15 L5 L6 L8 the Apps probe: installed; no output yet\n", printed)
+        self.assertIn("C15 L3 next, the owner runs it from Apps. If that was done, it refused to write: the menu "
+                      "ran a copy, or fed it to a shell (by . or stdin) from outside /mnt/mmc/Roms/APPS: that is L3's "
+                      "answer\n", printed)
+        os.remove(self.root + rl.PROBE_SCRIPT)
+        r, printed = self.summary()
+        self.assertNotIn("C15 L3 next", printed)
+
+
+class LidBoard(Base):
+    """What a sleep did to a board on the host port: its USB device's number, and the kernel's USB lines (U22)."""
+
+    BOARD = {"usb": "3-1", "devnum": "2", "busnum": "3", "id": "239a:8029"}
+
+    def test_the_capture_records_each_ports_usb_device(self):
+        root = os.path.realpath(self.root)
+        t = build_ds_plus(root)
+        usb = "/sys/devices/platform/fd840000.usb/usb3/3-1"
+        for k, v in (("devnum", "2"), ("busnum", "3"), ("idVendor", "239a"), ("idProduct", "8029")):
+            t.write(usb + "/" + k, v + "\n")
+        t.mkdir(usb + "/3-1:1.0")
+        t.rlink("/sys/class/tty/ttyACM0/device", usb + "/3-1:1.0")
+        os.remove(root + "/dev/input/event0")
+        t.write("/dev/input/event0", touch_event_bytes([(1, 110, 1), SYN, (1, 111, 1), SYN]))
+        os.remove(root + "/sys/power/wakeup_count")
+        t.write("/sys/power/wakeup_count", "17\n")
+        r = rl.run_local(rl.hands_source(cr.LID_CAPTURE), ["--root", root, "--fake", "--secs", "0"], timeout=TIMEOUT)
+        self.assertEqual(r["before"]["boards"], {"ttyACM0": self.BOARD})
+        board, kern = cr.lid_board_lines(r["before"], r["after"], r["dmesg_new"])
+        self.assertIn("ttyACM0 stayed attached (USB 3-1 239a:8029, the same devnum 2)", board)
+
+    def test_a_board_that_re_enumerated(self):
+        # The same tty and the same masked by-id name: only the devnum and the kernel's lines tell.
+        b = {"ttys": ["ttyACM0"], "boards": {"ttyACM0": dict(self.BOARD)},
+             "by_id": {"usb-RAKwireless_<serial>-if00": "ttyACM0"}}
+        a = {"ttys": ["ttyACM0"], "boards": {"ttyACM0": dict(self.BOARD, devnum="3")}, "by_id": dict(b["by_id"])}
+        km = ["[ 100.0] PM: suspend entry (deep)", "[ 100.1] PM: suspend devices", "[ 100.2] PM: resume devices",
+              "[ 101.0] usb 3-1: USB disconnect, device number 2",
+              "[ 101.5] usb 3-1: new full-speed USB device number 3 using ohci-platform",
+              "[ 101.6] cdc_acm 3-1:1.0: ttyACM0: USB ACM device", "[ 102.0] PM: suspend exit"]
+        board, kern = cr.lid_board_lines(b, a, km)
+        self.assertIn("ttyACM0 RE-ENUMERATED in the sleep (USB 3-1 devnum 2 -> 3-1 3: it lost power or reset)", board)
+        self.assertIn("by-id before usb-RAKwireless_<serial>-if00, after usb-RAKwireless_<serial>-if00", board)
+        self.assertIn("USB disconnect YES, new USB device YES; [ 101.0] usb 3-1: USB disconnect", kern)
+
+    def test_no_by_id_still_watches_the_port(self):
+        b = {"ttys": ["ttyACM0"], "boards": {"ttyACM0": dict(self.BOARD)}, "by_id": {}}
+        board, kern = cr.lid_board_lines(b, dict(b), [])
+        self.assertIn("ttyACM0 stayed attached", board)
+        self.assertIn("by-id before none, after none", board)
+        self.assertIn("USB disconnect no, new USB device no", kern)
+
+    def test_no_board_and_a_port_gone(self):
+        board, kern = cr.lid_board_lines({"ttys": [], "by_id": {}}, {"ttys": [], "by_id": {}}, [])
+        self.assertIn("no board to watch", board)
+        board, kern = cr.lid_board_lines({"ttys": ["ttyACM0"]}, {"ttys": []},
+                                         ["usb 3-1: USB disconnect, device number 2"])
+        self.assertIn("ttyACM0 WENT AWAY", board)
+        self.assertIn("USB disconnect YES", kern)
+
+
+def timed(tc, frames):
+    """Feeds Touches frames at the given times, [(t, [(type, code, value), ...])], each ended by SYN_REPORT."""
+    for t, evs in frames:
+        for y, c, v in list(evs) + [SYN]:
+            tc.feed({"e": "event1", "t": t, "y": y, "c": c, "v": v})
+    return tc.close()
+
+
+class StillTaps(unittest.TestCase):
+    """Taps as the input core passes them on under protocol B and single touch: a value that didn't change is
+    dropped, and a frame with nothing but its SYN_REPORT too, so a stylus held still sends one frame."""
+
+    @staticmethod
+    def b_tap(t, x, y, tid, up):
+        return [(t, [(3, 57, tid), (3, 53, x), (3, 54, y), (3, 48, 5), (1, 330, 1), (3, 0, x), (3, 1, y)]),
+                (up, [(3, 57, -1), (1, 330, 0)])]
+
+    def test_protocol_b(self):
+        tc = cr.Touches()
+        cs = timed(tc, self.b_tap(1.0, 12, 9, 5, 1.15) + self.b_tap(3.0, 1010, 760, 6, 3.15) +
+                   self.b_tap(5.0, 500, 400, 7, 5.01))
+        self.assertEqual([c["frames"] for c in cs], [1, 1, 1])
+        self.assertEqual([tc.real(c) for c in cs], [True, True, False], "by time: 150, 150 and 10 ms")
+        self.assertEqual(tc.rule(), "20 ms")
+        self.assertIn("as expected", cr.corner_words(cs, TOUCH_AXES, tc.real, tc.rule()))
+
+    def test_single_touch(self):
+        tc = cr.Touches()
+        cs = timed(tc, [(1.0, [(1, 330, 1), (3, 0, 12), (3, 1, 9)]), (1.15, [(1, 330, 0)]),
+                        (3.0, [(1, 330, 1), (3, 0, 1010), (3, 1, 760)]), (3.15, [(1, 330, 0)])])
+        self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 1), ((1010, 760), 1)])
+        self.assertTrue(all(tc.real(c) for c in cs))
+        self.assertTrue(cr.corner_words(cs, TOUCH_AXES, tc.real, tc.rule()).startswith(
+            "first tap at (12,9), last at (1010,760)"))
+
+    def test_protocol_a_still_by_frames(self):
+        tc = cr.Touches()
+        cs = timed(tc, [(1.0, [(1, 330, 1), (3, 53, 500), (3, 54, 400), (3, 57, 0), (0, 2, 0)]),
+                        (1.05, [(1, 330, 0)])])
+        self.assertEqual(cs[0]["frames"], 1)
+        self.assertFalse(tc.real(cs[0]), "under A every frame arrives: one frame is a ghost, however long")
+        self.assertEqual(tc.rule(), "two frames")
+
+    def test_two_diagonal_taps_claim_no_more(self):
+        portrait = {"53": {"value": 0, "min": 0, "max": 768}, "54": {"value": 0, "min": 0, "max": 1024}}
+        w = cr.corner_words([{"first": (5, 5), "frames": 3}, {"first": (759, 1018), "frames": 3}], portrait)
+        self.assertIn("unrotated, or X and Y swapped", w)
+        self.assertIn("the controller's ranges are portrait (768x1024): X and Y are likely swapped", w)
+        w = cr.corner_words([{"first": (1015, 5), "frames": 3}, {"first": (5, 760), "frames": 3}], TOUCH_AXES)
+        self.assertIn("X flipped, or turned 90 degrees", w)
+        self.assertNotIn("portrait", w)
+
+
+class WordsMore(unittest.TestCase):
+    def test_wayland_shm_formats_only(self):
+        t = ("interface: 'wl_shm', version: 1, name: 2\n\tformats (fourcc):\n\t0x34325241 = 'AR24'\n"
+             "\t0x34325258 = 'XR24'\ninterface: 'zwp_linux_dmabuf_v1', version: 3, name: 3\n"
+             "\tformats (fourcc) and modifiers (names):\n\t0x3231564e = 'NV12'; 0x0000000000000000 = LINEAR\n"
+             "\t0x34324258 = 'XB24'; 0x00ffffffffffffff = INVALID\n")
+        self.assertIn("C9 wl_shm formats: AR24 XR24", cr.wayland_words(t))
+
+    def test_another_button_named_elsewhere(self):
+        devs = {"event5": {"name": "ANBERNIC-rk3568-keys", "axes": {}}, "event4": {"name": "adc-keys", "axes": {}}}
+        line, rec = cr.button_answer("another button", [{"e": "event5", "t": 1, "y": 1, "c": 312, "v": 1}], devs,
+                                     "pressed")
+        self.assertTrue(line.endswith("(a button named elsewhere, not a new one)"), line)
+        line, rec = cr.button_answer("another button", [{"e": "event4", "t": 1, "y": 1, "c": 159, "v": 1}], devs,
+                                     "pressed")
+        self.assertNotIn("named elsewhere", line)
+        words = dict((p[0], p[1]) for p in cr.BUTTON_PROMPTS)["another button"]
+        self.assertIn("not Menu (the RG button) or Return (they come next)", words)
+
+    def test_wake_words(self):
+        for err in ("ssh: connect to host 10.1.2.3 port 22: Connection timed out", "",
+                    "ssh: no answer within 200 s (timed out)"):
+            self.assertIn("close it for a moment and open it again", rl.why_ssh_failed("root@10.1.2.3", 255, err))
+        self.assertIn(rl.WAKE, cr.AUTOLOCK)
+        self.assertIn("then type y and Enter here. Just Enter skips it", cr.AUTOLOCK)
+
+    def test_signals_step_needs_the_probe(self):
+        self.assertTrue(cr.HANDS["signals"].endswith("needs the probe holding"))
+
+
+class FlowsMore(Base):
+    """Whole hands steps (as HandsFlows): the Auto Lock round, the signals a probe can't see, the buttons' end."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = os.path.realpath(self.root)
+        self.t = build_ds_plus(self.root)
+
+    def test_auto_lock_enter_skips(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        code, summary, printed = run_flow(self, "signals", ["", "", "", "", ""])
+        self.assertEqual(code, 0, summary)
+        self.assertIn("C16 Auto Lock: skipped (not measured)", summary)
+        self.assertNotIn("Auto Lock idle", summary)
+
+    def test_auto_lock_y_measures_and_says_the_idle(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        code, summary, printed = run_flow(self, "signals", ["", "", "", "", "y"])
+        self.assertEqual(code, 0, summary)
+        self.assertRegex(summary, r"C16 I17 I21 Auto Lock idle \(\d+ s untouched, by this PC's clock\): the probe "
+                                  r"is still running")
+        self.assertIn("Set Auto Lock back in Settings once the menu is back", printed)
+
+    def test_signals_ignored_when_the_probe_started(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60).replace(
+            "SigIgn 0000000000000004 (QUIT)", "SigIgn 0000000000000006 (INT QUIT)"))
+        code, summary, printed = run_flow(self, "signals", ["", "", "", "", ""])
+        self.assertEqual(code, 0, summary)
+        note = ("INT can't show here: ignored when the probe started, so its trap can't catch it (meshflash, a Go "
+                "program, would get it)")
+        lines = summary.splitlines()
+        for start in ("C16 before:", "C16 I17 Menu:", "C16 I17 Return:", "C16 I17 Menu+Start:"):
+            self.assertIn(note, [l for l in lines if l.startswith(start)][0], start)
+        self.assertNotIn("QUIT can't", summary, "QUIT is bash's own")
+
+    def test_touch_with_a_saved_value_left_says_how_to_put_it_back(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        self.t.write("/sys/class/anbernic_misc/tpctrl", "0\n")
+        self.t.write(rl.WORK + "/touch-tpctrl.txt", "1\n")
+        code, summary, printed = run_flow(self, "touch", [""])
+        self.assertEqual(code, 2, summary)
+        self.assertIn("C24 not started: an earlier touch step left tpctrl at 0; the value it saved before it is 1",
+                      summary)
+        self.assertNotIn("I14 tpctrl", summary, "it wrote nothing: nothing to put back")
+        with open(self.root + rl.WORK + "/touch-tpctrl.txt") as f:
+            self.assertEqual(f.read(), "1\n")
+
+    def test_buttons_all_skipped_name_no_key(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        with mock.patch.object(cr, "collect_press", lambda h, devs, limit=cr.BUTTON_SECS: ([], "skipped")):
+            code, summary, printed = run_flow(self, "buttons", ["y", ""])
+        self.assertEqual(code, 0, summary)
+        self.assertIn("C19 C16 the probe at the end: still holding", summary)
+        self.assertIn("(Menu and Return not pressed: nothing about I17)", summary)
+
+    def test_buttons_probe_gone_before_menu(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        calls = []
+
+        def press(h, devs, limit=cr.BUTTON_SECS):
+            calls.append(1)
+            if len(calls) == 22:  # during 'another button': the probe ends with no stop line of its own
+                os.remove(self.root + rl.PROBE_PID)
+            return [], "skipped"
+
+        with mock.patch.object(cr, "collect_press", press):
+            code, summary, printed = run_flow(self, "buttons", ["y", "", "s"])
+        self.assertIn("C19 C16 before 'Menu': the probe ended, with no stop line of its own", summary)
+        self.assertIn("C19 C16 the probe at the end: ENDED, with no stop line of its own (killed, or the DS+ "
+                      "restarted) (Menu and Return not pressed: nothing about I17)", summary)
+        self.assertNotIn("hands signals tells", summary, "neither key was pressed")
+
+
+class TouchSaved(Base):
+    """The touch step's saved tpctrl: a run never saves over one it can't match, and a good run removes its own."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = os.path.realpath(self.root)
+        self.t = build_ds_plus(self.root)
+        self.t.write("/.fake-run/absinfo/event1-53", "0 0 1024 0 0 0\n")
+        self.q = queue.Queue()
+        self.s = None
+
+    def tearDown(self):
+        if self.s:
+            self.s.kill()
+        super().tearDown()
+
+    def until(self, pred):
+        while True:
+            kind, v = self.q.get(timeout=TIMEOUT)
+            if pred(kind, v):
+                return v
+            self.assertNotEqual(kind, "eof")
+
+    def start(self):
+        self.s = rl.Session(None, rl.hands_source(cr.TOUCH), ["--secs", "60", "--root", self.root, "--fake"], self.q,
+                            local=True)
+        self.until(lambda k, v: k == "dev" and v.get("k") == "S")
+        self.s.send("go")
+
+    def test_refuses_a_saved_value_tpctrl_doesnt_match(self):
+        # An earlier run died after writing 0: tpctrl reads 0, and the file holds the value to put back.
+        self.t.write("/sys/class/anbernic_misc/tpctrl", "0\n")
+        self.t.write(rl.WORK + "/touch-tpctrl.txt", "1\n")
+        before = snapshot(self.root)
+        self.start()
+        r = self.until(lambda k, v: k == "result")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["leftover"], {"saved": "1", "now": "0"})
+        self.assertNotIn("saved", r)
+        self.assertIn("an earlier touch step left tpctrl at 0; the value it saved before it is 1", r["why"])
+        self.assertIn("ssh root@<address> 'cat /tmp/meshflash-ds0/touch-tpctrl.txt > "
+                      "/sys/class/anbernic_misc/tpctrl'", r["why"])
+        self.assertEqual(snapshot(self.root), before, "nothing written")
+
+    def test_a_confirmed_put_back_removes_the_saved_copy(self):
+        self.t.write(rl.WORK + "/touch-tpctrl.txt", "1\n")  # left by a run that died before writing 0: it matches
+        self.start()
+        self.until(lambda k, v: k == "dev" and v.get("k") == "R")
+        self.s.send("stop")
+        r = self.until(lambda k, v: k == "result")
+        self.assertTrue(r["ok"] and r["restored"], r)
+        self.assertFalse(os.path.exists(self.root + rl.WORK + "/touch-tpctrl.txt"))
+        with open(self.root + "/sys/class/anbernic_misc/tpctrl") as f:
+            self.assertEqual(f.read(), "1\n")
+
+
+    def test_a_fifo_where_it_saves_blocks_nothing(self):
+        # Only another root process could put one there; the step must not hang on it, nor write tpctrl.
+        self.t.fifo(rl.WORK + "/touch-tpctrl.txt")
+        before = snapshot(self.root)
+        self.start()
+        r = self.until(lambda k, v: k == "result")
+        self.assertFalse(r.get("ok"), r)
+        self.assertNotIn("saved", r)
+        self.assertIn("isn't a plain file: nothing written", json.dumps(r))
+        self.assertEqual(snapshot(self.root), before, "tpctrl and the folder untouched")
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

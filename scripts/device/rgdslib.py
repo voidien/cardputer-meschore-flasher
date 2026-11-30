@@ -10,7 +10,8 @@ devicelib.DEVICE_HELPERS (emit) + DEVICE_LIB (below) + the body. Standard librar
 The device side (DEVICE_LIB), for the next builder:
 
 - start(extra=None, argv=None) parses the common arguments and runs the identity gate FIRST, before anything else is
-  read: unless /sys/class/anbernic_misc exists and /proc/device-tree/compatible lists rockchip,rk3568, it emits
+  read: it reads those two and the device tree's model (for the refusal's words: "it looks like the CardputerZero"),
+  and unless /sys/class/anbernic_misc exists and /proc/device-tree/compatible lists rockchip,rk3568, it emits
   {"refused": True, "gate": {...}} and exits, having read nothing more (so a program can never run on the Cardputer
   by mistake). It returns (args, gate). The arguments: --root R (default "/": the folder every device path is joined
   to; the tests build a fake DS+ tree in a temp folder and pass it here), --fake (run no program: run() answers from
@@ -63,14 +64,16 @@ lines on stdin (go, stop, quit, a step's own words; its end is quit) and wait_go
 to GO_WAIT), from which the step's own deadline counts; on_signals() turns TERM, HUP, INT and the deadline into
 Stop, so a step's finally runs, and only the first: after it every such signal is ignored (poll=True, hands touch:
 a handler only sets a flag, which Ctl.wait turns into Stop, so no signal ever lands inside a finally);
-probe_state() says whether the probe holds, how long it has left and its own stop line; the evdev helpers
-(decode_events with EVENT_FMT, the 24-byte aarch64 struct input_event; EVIOCGABS and absinfo, the only ioctl,
-checked by read_only_ioctl; open_event, read-only and non-blocking, /dev/input/event<N> only); input_devices,
-probe_state, misc, backlights, supplies; by_id (masked), serial_ttys (names only), tty_holders, usb_snapshot,
-dt_dr_modes; dmesg_lines (plain dmesg, never -c), dmesg_new, dmesg_safe (Wi-Fi lines dropped); clocks, wakeup_count
-(in a thread given 2 s), suspend_stats; and the only writes: work_write (a file of its own under WORK) and
-write_tpctrl (hands touch alone). In --fake, absinfo comes from ROOT/.fake-run/absinfo/<event>-<code> ("value min
-max fuzz flat resolution") and an event device is a regular file of recorded events, read to its end.
+probe_state() says whether the probe holds, how long it has left, its own stop line, its shell line and the signals it
+was started with ignored (probe.pid and probe-signals.txt read only as plain files: a FIFO there can't block it); the
+evdev helpers (decode_events with EVENT_FMT, the 24-byte aarch64 struct input_event; EVIOCGABS and absinfo, the only
+ioctl, checked by read_only_ioctl; open_event, read-only and non-blocking, /dev/input/event<N> only); input_devices,
+probe_state, misc, backlights, supplies; by_id (masked), serial_ttys (names only), tty_usb (each port's USB device and
+its devnum, never a serial), tty_holders, usb_snapshot, dt_dr_modes; dmesg_lines (plain dmesg, never -c), dmesg_new,
+dmesg_safe (Wi-Fi lines dropped); clocks, wakeup_count (in a thread given 2 s), suspend_stats; and the only writes:
+work_write (a file of its own under WORK) and write_tpctrl (hands touch alone). In --fake, absinfo comes from
+ROOT/.fake-run/absinfo/<event>-<code> ("value min max fuzz flat resolution") and an event device is a regular file of
+recorded events, read to its end.
 
 On this side, Session runs such a program over one ssh (python3 -B -c BOOT, the program on stdin, then stdin kept
 as the line channel), in its own process session so the owner's Ctrl+C reaches only this script, which then asks
@@ -79,6 +82,7 @@ the program to end its own way. Every DS+ program runs with PY_FLAGS (-B): no __
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -670,10 +674,16 @@ def is_headset(d):
 def probe_hold():
     # The probe's log of its hold, after "@@ end" in its output: "start <epoch> pid <pid> limit <s>", a line per
     # signal, and "stop <epoch> <why>" (none if it was killed). Its output is written afresh each time it starts.
+    # shell: its shell line ("not bash: run by sh, ..." or "sourced by bash ...": then it can't hold, L3). ignored:
+    # the signals its self section's SigIgn line names (one ignored when it started can't be trapped, C16).
     t, why = text_file(PROBE_OUT, 1 << 20)
     p = parse_probe(t) if t else None
-    lines = (p["sections"].get("hold") or []) if p and p.get("marked") else []
-    d = {"start": None, "limit": None, "stop": None, "lines": lines[-6:]}
+    marked = bool(p and p.get("marked"))
+    lines = (p["sections"].get("hold") or []) if marked else []
+    ign = next((x.split("(", 1)[1].rstrip(")").split() for x in (p["sections"].get("self") or [] if marked else [])
+                if x.startswith("SigIgn") and "(" in x), [])
+    d = {"start": None, "limit": None, "stop": None, "lines": lines[-6:], "ignored": ign,
+         "shell": ((p["sections"].get("shell") or [""])[0].strip() or None) if marked else None}
     for line in lines:
         f = line.split()
         if f[:1] == ["start"] and len(f) > 1 and f[1].isdigit():
@@ -685,15 +695,17 @@ def probe_hold():
     return d
 
 def probe_state():
-    pid = text(PROBE_PID, 64)
+    # Read only as plain files (text_file): a FIFO at either name would block a plain read until the step's deadline.
+    pid, why = text_file(PROBE_PID, 64)
+    pid = (pid or "").strip() or None
     alive = False
     if pid and pid.isdigit():
         alive = b"meshflash-probe" in (read("/proc/%s/cmdline" % pid, 4096) or b"")
-    sig = text(PROBE_SIGNALS, 65536) if exists(PROBE_SIGNALS) else None
+    sig, why = text_file(PROBE_SIGNALS, 1 << 20)
     h = probe_hold()
     d = {"pid": pid, "alive": alive, "hold": exists(HOLD), "installed": isfile(PROBE_SCRIPT),
          "signals": None if sig is None else sig.splitlines()[-40:], "stop": h["stop"], "hold_lines": h["lines"],
-         "limit": h["limit"]}
+         "limit": h["limit"], "shell": h["shell"], "ignored": h["ignored"]}
     if alive and h["start"] is not None:
         # By the wall clock, as the probe's start line is; it counts its limit in seconds slept, so this errs short.
         d["held"] = max(0, int(time.time()) - h["start"])
@@ -731,6 +743,26 @@ def by_id():
 
 def serial_ttys():
     return [n for n in listdir("/dev") or [] if TTY_RX.match(n)]  # names only: a tty is never opened
+
+def tty_usb():
+    # Each serial port's USB device and its number on the bus (devnum): a board that re-enumerates (it lost power, or
+    # reset) comes back with a new devnum, though its tty and by-id names may be the same. The tty's own sysfs path
+    # can't show that: it follows the port the board is in. Never a serial attribute.
+    out = {}
+    for t in serial_ttys():
+        dev = "/sys/class/tty/%s/device" % t
+        d = realpath(dev) if exists(dev) else None
+        for _ in range(4):  # the interface (cdc_acm), or the usb-serial port under it, then the device itself
+            if not d or exists(d + "/devnum"):
+                break
+            d = os.path.dirname(d)
+        if d and exists(d + "/devnum"):
+            out[t] = {"usb": os.path.basename(d), "devnum": text(d + "/devnum", 16),
+                      "busnum": text(d + "/busnum", 16),
+                      "id": "%s:%s" % (text(d + "/idVendor", 16), text(d + "/idProduct", 16))}
+        else:
+            out[t] = None
+    return out
 
 def tty_holders(ttys):
     want = set("/dev/" + t for t in ttys)
@@ -823,7 +855,19 @@ def work_write(name, data):
     path = WORK + "/" + name
     if os.path.islink(P(path)):
         raise Refused("%s is a link: nothing written" % path)
-    with open(P(path), "w" if isinstance(data, str) else "wb") as f:
+    # Never through a link, and never into a FIFO or a device (an open would block, or write somewhere else): it is
+    # opened without blocking and checked before anything is written.
+    try:
+        fd = os.open(P(path), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
+    except OSError as e:
+        if e.errno == _errno.ENXIO:  # a FIFO with nothing reading it
+            raise Refused("%s is there and isn't a plain file: nothing written" % path)
+        raise Refused("%s can't be written (%s): nothing written" % (path, e.strerror))
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Refused("%s is there and isn't a plain file: nothing written" % path)
+    os.ftruncate(fd, 0)
+    with os.fdopen(fd, "w" if isinstance(data, str) else "wb") as f:
         f.write(data)
     return path
 
@@ -979,8 +1023,7 @@ class Session:
             words = NO_PYTHON
         if not words:
             words = "the DS+ program ended without a result (exit %s): %s" % (code, err[-1500:] or "no message")
-        words = scrub(words)
-        return words.replace(self.host, "root@<address>") if self.host else words
+        return scrub(mask_host(words, self.host))
 
 
 def out_dir(out=None):
@@ -992,6 +1035,27 @@ def out_dir(out=None):
 HOST_HELP = ("give it as --host root@<address> (with make, RGDS=root@<address> after the target, e.g. "
              "make device-check-rgds RGDS=root@<address>). The address is in your router's list of devices or the "
              "DS+'s Wi-Fi settings; root@anbernic.local may also work if the DS+ runs Avahi (L21).")
+
+# How to wake a sleeping DS+ (I19: the lid resumes it in about 3 s). A gamepad button may not: its keys are polled.
+WAKE = ("open the lid; if it is open already, close it for a moment and open it again (it resumes in about 3 s; a "
+        "gamepad button may not wake it)")
+
+
+def mask_host(text, host):
+    """text with the host the owner gave (root@<name>, or an ssh alias) as root@<address>, and the bare name after
+    the @ as <address>: ssh's own words name the bare host ("Could not resolve hostname anbernic.local"). Only whole
+    names are masked, so a short alias can't break other words, and HOST_HELP's own example stays as it is."""
+    if not host or not text:
+        return text
+    names = ((host, "root@<address>"), (host.rsplit("@", 1)[-1], "<address>")) if "@" in host else \
+        ((host, "<address>"),)  # an ssh alias: ssh names it bare
+    parts = text.split(HOST_HELP)
+    for i, p in enumerate(parts):
+        for name, put in names:
+            if name:
+                p = re.sub(r"(?<![\w.-])%s(?![\w-])" % re.escape(name), put, p)
+        parts[i] = p
+    return HOST_HELP.join(parts)
 
 
 def need_host(host):
@@ -1015,19 +1079,18 @@ KEY_LOGIN = ("These scripts use BatchMode=yes, which never asks for a password, 
 
 def why_ssh_failed(host, code, stderr):
     """ssh's failure in plain words for the DS+, with what to do, or "" when ssh itself worked. host is never put
-    in the words (an address is private), and what ssh said is scrubbed of addresses."""
+    in the words (an address is private), and what ssh said is scrubbed of addresses and of the host, whole or as
+    the bare name ssh uses (mask_host)."""
     if code != 255:
         return ""
-    e = scrub(dl.quiet(stderr))
-    if host:
-        e = e.replace(host, "root@<address>")
+    e = scrub(mask_host(dl.quiet(stderr), host))
     low = e.lower()
     said = " ssh said: %s" % e if e else ""
     if e == "ssh: this PC has no ssh command":  # devicelib.ssh's own words
         return "This PC has no ssh command: install the OpenSSH client (on Debian or Ubuntu, openssh-client)."
     if e.startswith("ssh: no answer within"):  # devicelib.ssh's own time limit, not ssh's
         return ("The DS+ stopped answering before the check ended (%s): the link dropped, or the DS+ slept (a "
-                "closed lid sleeps it). Open the lid, wake it, and try again." % e[len("ssh: "):])
+                "closed lid sleeps it). To wake it, %s; then try again." % (e[len("ssh: "):], WAKE))
     if "permission denied" in low:
         return ("The DS+ refused a key login. " + KEY_LOGIN + " (If you gave an ssh alias, its ~/.ssh/config entry "
                 "needs User root.)" + said)
@@ -1035,20 +1098,22 @@ def why_ssh_failed(host, code, stderr):
         return "This PC can't find that host name: " + HOST_HELP + said
     if "timed out" in low or "no route to host" in low or "network is unreachable" in low:
         return ("The DS+ didn't answer within 8 s: asleep (the lid closed), switched off, or not on this Wi-Fi. "
-                "Open the lid, check it is on your Wi-Fi, and try again." + said)
+                "To wake it, %s; check it is on your Wi-Fi, and try again.%s" % (WAKE, said))
     if "connection refused" in low:
         return ("The DS+ answered, but no ssh server listens there: its sshd may be off (stock starts it from "
                 "/etc/init.d/S50sshd, L21), or the address is another device's." + said)
     if "identification has changed" in low:
         return ("The DS+'s host key changed (a reflashed card makes a new one; otherwise something else answers "
                 "at that address). If you know why, remove the old key with `ssh-keygen -R <address>` (your call), "
-                "then `ssh-copy-id root@<address>` asks you to check the new fingerprint." + said)
+                "then `ssh-copy-id root@<address>` asks you to trust the new key (only at home, on your own Wi-Fi, "
+                "as in the runbook's step 0)." + said)
     if "host key verification failed" in low:
         return ("This PC doesn't know the DS+'s host key yet. `ssh-copy-id root@<address>` (yours to run) shows "
-                "the fingerprint and asks before trusting it, and also sets up the key login. " + KEY_LOGIN + said)
+                "its fingerprint and asks before trusting it (the stock DS+ has nowhere to read it for comparison: "
+                "say yes only at home, on your own Wi-Fi), and also sets up the key login. " + KEY_LOGIN + said)
     if not e:
         return ("ssh to the DS+ failed (exit 255) without a word: most often the link dropped (ssh gives up after "
-                "about 40 s with no answer): the DS+ slept or left the Wi-Fi. Wake it and try again.")
+                "about 40 s with no answer): the DS+ slept or left the Wi-Fi. To wake it, %s; then try again." % WAKE)
     return "ssh to the DS+ failed (exit 255):" + said
 
 
@@ -1059,8 +1124,7 @@ def run_device(host, source, args=(), timeout=200):
         return dl.run_device_python(host, source, args, timeout, why=why_ssh_failed, no_python=NO_PYTHON,
                                     flags=PY_FLAGS)
     except dl.Failed as e:
-        msg = scrub(str(e))
-        raise dl.Failed(msg.replace(host, "root@<address>") if host else msg)
+        raise dl.Failed(scrub(mask_host(str(e), host)))
 
 
 def run_local(source, args=(), timeout=200, env=None):

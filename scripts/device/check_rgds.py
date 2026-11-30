@@ -7,8 +7,9 @@
 
 `check` runs one ssh (BatchMode: a key login, never a password), sending a Python program to the DS+ that reads and
 changes nothing there (run with python3 -B, as every DS+ program is: no __pycache__ is written beside the standard
-modules it imports). Its first act is the identity gate (rgdslib.py): unless /sys/class/anbernic_misc exists and
-/proc/device-tree/compatible lists rockchip,rk3568, it refuses and reads nothing more. Then it reads, for the checks
+modules it imports). Its first act is the identity gate (rgdslib.py): it reads those two and the device tree's model
+(for the refusal's words), and unless /sys/class/anbernic_misc exists and /proc/device-tree/compatible lists
+rockchip,rk3568, it refuses and reads nothing more. Then it reads, for the checks
 docs/rgdsplus-research.md section 7 marks read-only (C1, C2, C4-C8, C9 only as whether weston-info or wayland-info
 exists, C10, C11, C13, C14, C17, C18, C21, C22, C25-C29, C30 without the cold boot, C34-C36, C37 only if debugfs is
 already mounted), and for what DS-1 needs beside them (an RG DS told from a DS+, HOME, /root/.config, free space):
@@ -20,22 +21,26 @@ already mounted), and for what DS-1 needs beside them (an RG DS told from a DS+,
   lines and where their open files lead (readlink of /proc/<pid>/fd: no device is ever opened), and Weston's
   environment (allowlisted names with values, the rest by name);
 - text files: version.ini, the Weston, profile, launcher and sshd files section 7 names, Weston's log, the
-  gamecontroller files, the CA bundles (counted), the probe's output beside the probe (folded into the summary) and
+  gamecontroller files, the CA bundles and the two certificate folders as Go reads them (PEM certificates counted,
+  never kept), the probe's output beside the probe (folded into the summary) and
   its files under /tmp/meshflash-ds0; the vendor scripts under /mnt/vendor and /etc/init.d searched for what
   sleeps the device (text files under 1 MB, 20 s at most), then its programs and libraries for the same words as
   bytes (as `grep -rl` would; each under 64 MB, 20 s at most; only the names of those that match are kept); every
-  module file under /lib/modules and /usr/lib/modules and their modules.builtin; the PNG headers of the Apps icons;
+  module file under /lib/modules and /usr/lib/modules and their modules.builtin, and whether
+  /lib/modules/<release>/ has modules.alias and modules.dep (exists only); the PNG headers of the Apps icons;
 - listings and free space of /, /userdata, /mnt/mmc (and /mnt/sdcard, /tmp); whether /root/.config exists;
 - three programs, each time-limited: `weston --version` (only if /usr/bin/weston is an ELF program: it prints and
   exits, never connects), `busybox` (its version line) and, if the DS+ has curl, a HEAD request to each site meshflash
-  reads (as check.py asks: nothing changes there; `curl -q`, so no ~/.curlrc there is read). --local skips them;
+  reads (as check.py asks: nothing changes there; `curl -q`, so no ~/.curlrc there is read). --no-net, which
+  --local implies, skips the HEAD requests (the other two still run);
 - the regulators (C37) only if debugfs is already mounted: nothing is ever mounted.
 
 It never opens a tty, an input device, a DRM node or the framebuffer, never connects to Weston, never runs
 weston-info, wayland-info or bright.dge (C9 only looks for the first two), never reads /etc/shadow, /root/.ssh or a
-key, never prints an IP or MAC address, a Wi-Fi network name, a USB serial number or the environment beyond the
-allowlist. The summary (under 60 lines, grouped like section 7, each line naming the facts it settles) is printed;
-the summary, the whole result and the raw texts go to dist/rgds-ds0/check-<stamp>.log and .json.
+key, never prints an IP or MAC address, a Wi-Fi network name, a USB serial number, the DS+'s host name (avahi's
+title names it: masked) or the environment beyond the allowlist. The summary (under 60 lines, grouped like section
+7, each line naming the facts it settles) is printed; the summary, the whole result and the raw texts go to
+dist/rgds-ds0/check-<stamp>.log and .json.
 
 `probe` (writes; the owner's go) is one ssh, the gate first, and writes exactly this and nothing else:
 - install: the probe, scripts/device/rgds/meshflash-probe.sh, as /mnt/mmc/Roms/APPS/meshflash-probe.sh, written in
@@ -61,7 +66,9 @@ and writes only:
 - touch: /sys/class/anbernic_misc/tpctrl (saved, 0 written, the saved value put back in a finally, then read back:
   its signal handlers only set a flag that the loop turns into a stop, so no signal can land in that finally; if
   the DS+ doesn't confirm the put-back, the exact command to put it back is printed), and
-  /tmp/meshflash-ds0/touch-tpctrl.txt (the saved value, in case the link drops);
+  /tmp/meshflash-ds0/touch-tpctrl.txt (the saved value, in case the link drops; removed again once the put-back
+  reads back right, and while it holds a value tpctrl doesn't, the step refuses, writing nothing, and says how to
+  put it back);
 - lid: /tmp/meshflash-ds0/lid-capture.py, lid.out, lid.json (and lid.json.new, renamed): a capture that runs by
   itself on the DS+ (its own session, SIGHUP ignored, 60 s at most), so it finishes if the DS+ sleeps and the link
   drops; this side then reconnects for up to 90 s to fetch lid.json;
@@ -96,7 +103,7 @@ PROBE_ACTIONS = ("install", "remove", "hold", "release")
 HANDS = collections.OrderedDict([
     ("buttons", "C18 C19: each button and the stick, read-only; needs the probe holding"),
     ("touch", "C24: touch ranges, corners and ghosts; writes tpctrl and puts it back; needs the probe holding"),
-    ("signals", "C16: Menu, Return, Menu+Start against the holding probe"),
+    ("signals", "C16: Menu, Return, Menu+Start against the probe; needs the probe holding"),
     ("lid", "C20 C38: the lid shut 5 s, a capture on the DS+; needs the probe holding"),
     ("board", "C31-C34: a board on each port, never opened"),
     ("charger", "C39: the charger plugged and unplugged with a board on OTG"),
@@ -277,7 +284,11 @@ def c5():
             continue
         seen[real] = top
         dirs[top] = ko_files(top)
-    return {"usb_drivers": listdir("/sys/bus/usb/drivers"),
+    # A module loads by itself on plug-in only through modprobe, which looks in /lib/modules/<release>/ (modules.dep,
+    # modules.alias): a .ko loose in a flat /lib/modules needs an insmod.
+    rel = text("/proc/sys/kernel/osrelease", 256) or ""
+    found = {n: isfile("/lib/modules/%s/%s" % (rel, n)) if rel else None for n in ("modules.alias", "modules.dep")}
+    return {"release": rel, "modprobe_files": found, "usb_drivers": listdir("/sys/bus/usb/drivers"),
             "usb_serial_drivers": listdir("/sys/bus/usb-serial/drivers"),
             "dirs": dirs,
             "loaded": [l.split()[0] for l in (text("/proc/modules", 262144) or "").splitlines() if l.strip()]}
@@ -540,7 +551,10 @@ def c26():
     return {"home_env": os.environ.get("HOME"), "passwd": passwd_entry(uid), "uid": uid,
             "stat": {p: lstat(p) for p in ("/root", "/root/.ssh", "/root/.config", "/root/.cache", "/userdata")},
             "sshd_config": sshd, "sshd_config_why": why, "init_d": listdir("/etc/init.d"),
-            "sshd": plist(procs_like(r"^sshd")), "avahi": plist(procs_like(r"avahi")),
+            "sshd": plist(procs_like(r"^sshd")),
+            # avahi-daemon's title, "avahi-daemon: running [<name>.local]", names the DS+: the name is masked.
+            "avahi": [dict(p, cmdline=re.sub(r"\[[^\]]*\]", "[<hostname>]", p["cmdline"]))
+                      for p in plist(procs_like(r"avahi"))],
             "env": env_safe(os.environ.items())}
 
 TOOLS = ("sh", "bash", "ls", "stdbuf", "timeout", "evtest", "curl", "wget", "lsusb", "i2cget", "rtcwake", "nmcli",
@@ -579,16 +593,48 @@ def c28():
 CA_FILES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem",
             "/etc/pki/tls/cacert.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem")
 
+CA_DIRS = ("/etc/ssl/certs", "/etc/pki/tls/certs")
+CERT_RX = re.compile(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", re.S)
+
+def cert_bodies(t):
+    # Each PEM certificate's body without its whitespace: Go's pool keeps a certificate once, and on Buildroot the
+    # folder's .pem links repeat the bundle. Counted only: no certificate is kept or sent.
+    return set(re.sub(r"\s+", "", m.group(1)) for m in CERT_RX.finditer(t or ""))
+
+def ca_dir(d, roots, cap=1000):
+    # What Go adds from a certificate folder (crypto/x509/root_unix.go): every entry, read through its links, except
+    # a link to a name in the same folder (the hash links beside the .pem files). Plain files only (text_file).
+    names = listdir(d)
+    if names is None:
+        return None
+    before, files, certs = len(roots), 0, 0
+    for n in names[:cap]:
+        t = readlink(d + "/" + n)
+        if t is not None and "/" not in t:
+            continue
+        txt, why = text_file(d + "/" + n, 1 << 20)
+        got = cert_bodies(txt)
+        if got:
+            files += 1
+            certs += len(got)
+            roots.update(got)
+    return {"entries": len(names), "cert_files": files, "certs": certs, "new": len(roots) - before}
+
 def c29():
-    files = []
-    for f in CA_FILES:  # Go's own order (L24): it reads the first that exists
+    files, roots = [], set()
+    for f in CA_FILES:  # Go's own order (L24): its bundle is the first it can read (through a link)
         st = lstat(f)
         if "error" in st:
             files.append({"path": f, "exists": False})
             continue
-        b = read(f, 4 << 20) or b""
-        files.append({"path": f, "exists": True, "link": st.get("target"), "bytes": len(b),
-                      "certs": b.count(b"-----BEGIN CERTIFICATE-----")})
+        # text_file: a plain file only (a FIFO would block), read through a link; a dangling one doesn't read.
+        t, why = text_file(f, 4 << 20)
+        files.append({"path": f, "exists": True, "read": t is not None, "why": why, "link": st.get("target"),
+                      "bytes": len(t or ""), "certs": (t or "").count("-----BEGIN CERTIFICATE-----")})
+        if t is not None and not any(x.get("read") for x in files[:-1]):
+            roots.update(cert_bodies(t))
+    bundle = len(roots)
+    dirs = {d: ca_dir(d, roots) for d in CA_DIRS}  # then Go reads both folders, whatever the bundle held
     net = []
     curl = which("curl")
     if A.no_net:
@@ -601,9 +647,8 @@ def c29():
             code, out = run([curl, "-q", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-I", "--max-time", "8",
                              url], 15)
             net.append({"url": url, "exit": code, "out": out})
-    return {"files": files, "dirs": {d: (len(listdir(d) or []) if isdir(d) else None)
-                                     for d in ("/etc/ssl/certs", "/etc/pki/tls/certs")},
-            "go_reads": next((f["path"] for f in files if f["exists"]), None), "net": net,
+    return {"files": files, "dirs": dirs, "go_reads": next((f["path"] for f in files if f.get("read")), None),
+            "bundle_roots": bundle, "go_roots": len(roots), "net": net,
             "env_names": [n for n in ("SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE") if n in os.environ]}
 
 def adjtimex():
@@ -776,13 +821,16 @@ def probe():
         if p["marked"]:
             keep(PROBE_OUT + " (env and wifi only in the JSON, filtered)", "\n".join(
                 "@@ %s\n%s" % (k, "\n".join(v)) for k, v in p["sections"].items()))
-    pid = text(PROBE_PID, 64)
+    # Plain files only (text_file): a FIFO at either name would block a plain read until the deadline.
+    pid, why = text_file(PROBE_PID, 64)
+    pid = (pid or "").strip() or None
     alive = None
     if pid and pid.isdigit():
         pp = next((x for x in PROCS if x["pid"] == int(pid)), None)
         alive = pp is not None and any("meshflash-probe" in a for a in pp["args"])
+    sig, why = text_file(PROBE_SIGNALS, 1 << 20)
     d.update({"work": listdir(WORK), "hold": exists(HOLD), "pid": pid, "alive": alive,
-              "signals": (text(PROBE_SIGNALS, 65536) or "").splitlines()[-50:] if exists(PROBE_SIGNALS) else None})
+              "signals": sig.splitlines()[-50:] if sig is not None else None})
     return d
 
 try:
@@ -925,6 +973,34 @@ def s_identity(L, r):
         ": no mmcblk0, so no eMMC" if disks and "mmcblk0" not in disks else ""))
 
 
+# The usb-serial options U12 asks about: (module name, the name it is listed by in /sys/bus/usb-serial/drivers,
+# the boards that would get no port without it).
+SERIAL_OPTS = collections.OrderedDict([
+    ("USB_SERIAL_CH341", ("ch341", "ch341-uart", "a CH340/CH340K board")),
+    ("USB_SERIAL_CP210X", ("cp210x", "cp210x", "a CP210x board")),
+    ("USB_SERIAL_FTDI_SIO", ("ftdi_sio", "ftdi_sio", "an FTDI board")),
+    ("USB_SERIAL_PL2303", ("pl2303", "pl2303", "a PL2303 board"))])
+
+
+def ko_name(path):
+    return re.sub(r"\.ko(\.(gz|xz|zst))?$", "", os.path.basename(path))
+
+
+def serial_words(k, v, mods, c5):
+    """One usb-serial option: "CP210X=y", or for =m whether its module file is there and loaded (U10: Anbernic's
+    flat /lib/modules may hold only the Wi-Fi and Bluetooth modules)."""
+    name = "%s=%s" % (k[len("USB_SERIAL_"):], v)
+    if v != "m":
+        return name
+    mod, drv, boards = SERIAL_OPTS[k]
+    f = [n for n in mods if ko_name(n) == mod]
+    if mod in (c5.get("loaded") or []) or drv in (c5.get("usb_serial_drivers") or []):
+        return name + " (loaded)"
+    if f:
+        return name + " (file %s, not loaded now)" % os.path.basename(f[0])
+    return name + " but NO module file: %s would get no port" % boards
+
+
 def s_kernel(L, r):
     c4 = r.get("C4") or {}
     c5 = r.get("C5") or {}
@@ -958,15 +1034,24 @@ def s_kernel(L, r):
         words = "CONFIG_USB_ACM absent from the config: NO cdc_acm"
     L.add("C4 U11", "cdc_acm: " + words)
     ser = c4.get("usb_serial") or {}
-    names = ["%s=%s" % (k[len("USB_SERIAL_"):], v) for k, v in ser.items()
-             if k in ("USB_SERIAL_CP210X", "USB_SERIAL_FTDI_SIO", "USB_SERIAL_PL2303", "USB_SERIAL_CH341")]
+    names = [serial_words(k, v, mods, c5) for k, v in ser.items() if k in SERIAL_OPTS]
     ch = o.get("USB_SERIAL_CH341")
-    others = [k[len("USB_SERIAL_"):] for k in ser if k not in ("USB_SERIAL_CP210X", "USB_SERIAL_FTDI_SIO",
-                                                                 "USB_SERIAL_PL2303", "USB_SERIAL_CH341")]
+    others = [k[len("USB_SERIAL_"):] for k in ser if k not in SERIAL_OPTS]
+    # A CH9102 (1a86:55d4) isn't in ch341's table: it binds cdc_acm, as a ttyACM (docs/meshcore-flashing.md 6.2).
     L.add("C4 U12 [8.5.2]", "usb-serial: %s; %s%s%s" % (
         opt(o, "USB_SERIAL"), " ".join(names) or "no CP210X, FTDI_SIO or PL2303",
-        "" if ch in ("y", "m") else "; CH341 %s: a CH340/CH9102 board would get no port" %
-        ("not set" if ch == "n" else "absent"), "; also %s" % " ".join(others) if others else ""))
+        "" if ch in ("y", "m") else "; CH341 %s: a CH340/CH340K board (1a86:7523, 7522) would get no port; a "
+        "CH9102 (1a86:55d4) uses cdc_acm" % ("not set" if ch == "n" else "absent"),
+        "; also %s" % " ".join(others) if others else ""))
+    mod = [k.replace("USB_SERIAL_", "") for k in ("USB_ACM",) + tuple(SERIAL_OPTS) if o.get(k) == "m"]
+    if mod:
+        pf = c5.get("modprobe_files") or {}
+        rel = c5.get("release") or "?"
+        L.add("C5 U10 U11 U12", "the =m drivers (%s) on plug-in: %s" % (" ".join(mod), (
+            "/lib/modules/%s/modules.alias is there, so modprobe can load them when a board is plugged in" % rel)
+            if pf.get("modules.alias") else
+            "no /lib/modules/%s/modules.alias (modules.dep %s), so nothing loads them when a board is plugged "
+            "in: an insmod would (DS-1)" % (rel, "there" if pf.get("modules.dep") else "missing too")))
     md = "; ".join("%s: %s" % (k, v if isinstance(v, str) else "none" if v is None else
                                "%d .ko%s (%s)" % (v["count"], "" if v.get("complete") else "+, not all listed",
                                                   " ".join(os.path.basename(x) for x in v["first"][:4])))
@@ -1011,7 +1096,8 @@ def s_display(L, r):
         p = procs[0]
         L.add("C8 D1 D2", "weston: %s%s; pid %d (uid %s): %s; DRM held by %s" % (
             ver, " (%s)" % lib if lib else "", p["pid"], p["uid"], p["cmdline"],
-            "; ".join("%s %s" % (os.path.basename(k), who(e)) for k, e in sorted(dri.items())) or "nobody"))
+            "; ".join("%s %s" % (os.path.basename(k), who(e)) for k, e in sorted(dri.items())) or
+            ("nobody" if "C21" in r else "? (C21 not read)")))
     else:
         L.add("C8 D1", "weston: NOT running; binary %s, %s%s" % (c8.get("binary") or "none", ver,
                                                                  " (%s)" % lib if lib else ""))
@@ -1104,6 +1190,10 @@ def s_probe(L, r):
         L.add("C15 L5 L6 L8", "the Apps probe: %s; no output yet%s" % (
             ("installed" + ("" if p.get("script_marked") else ", but WITHOUT the probe's mark")) if installed
             else "not installed", "" if installed else " (probe install, then run it from Apps)"))
+        if installed and p.get("script_marked"):
+            # It writes nothing when started from anywhere but TF1's Apps folder: a run that wrote nothing answers L3.
+            L.add("C15 L3", "next, the owner runs it from Apps. If that was done, it refused to write: the menu "
+                  "ran a copy, or fed it to a shell (by . or stdin) from outside %s: that is L3's answer" % rl.APPS)
     elif not out.get("marked"):
         L.add("C15", "%s is there without the probe's mark line, so it wasn't read (%d bytes; first line %r)" % (
             rl.PROBE_OUT, p.get("out_bytes", 0), p.get("out_first", "")))
@@ -1119,35 +1209,67 @@ def s_probe(L, r):
             return v[0] if v else default
 
         shell = one("shell", "")
-        if shell.startswith("not bash") or shell.startswith("sourced"):
-            L.add("C15 L3", "the menu did NOT run the probe through its #!/bin/bash line (%s), so it recorded nothing "
-                  "more: tell the session (the launch script must then be plain sh)" % shell)
-        when = one("date")
-        L.add("C15 L5 L6 L3", "probe output (%s, %s%s): %s; %s; pwd %s; umask %s" % (
-            when, "complete" if out.get("complete") else "CUT SHORT", ", " + shell if shell else "", one("id"),
-            one("home"), one("pwd"), one("umask")))
-        fd = out.get("fd") or {}
-        vals = (out.get("env") or {}).get("values") or {}
-        names = (out.get("env") or {}).get("names_only") or []
-        L.add("C15 L8 D4 L7", "stdout -> %s, stderr -> %s; parent: %s; %s; %d not allowlisted (names in the JSON)" % (
-            fd.get("1", "?"), fd.get("2", "?"), one("parent"),
-            " ".join("%s=%s" % (k, vals[k]) for k in ("XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "XDG_CONFIG_HOME")
-                     if k in vals) or "no XDG_RUNTIME_DIR or WAYLAND_DISPLAY", len(names)))
-        misc = out.get("misc") or {}
-        L.add("C15 L4 D21", "beside it: %s; %s; .next: %s" % (
-            menu_procs_words(s.get("ps", [])), " ".join("%s=%s" % kv for kv in misc.items()) or "no switches",
-            " | ".join(x.strip() for x in s.get("next", []) if x.strip())[:60] or "none"))
-        L.add("C15 I15 L22", "input/DRM holders: %s; Wi-Fi: %s" % (
-            holders_words(s.get("holders", [])), " ".join(out.get("wifi") or []) or "not said"))
+        if shell.startswith(NOT_A_RUN):
+            # It wrote its shell line alone: the lines the other sections would give would only be empty defaults.
+            L.add("C15 L3", "the probe didn't run under bash: %s" % shell)
+            L.add("C15 L3", "so: %s" % l3_rule(shell, r))
+            L.add("C15 L3", "and the probe can't hold, so 3a can't run: stop before 3a and ask the owner (a probe that "
+                  "holds without bash would be a change to it)")
+            L.add("C15 L4 L5 L6 L7 L8 D4 D21 I15 L22", "not recorded: the probe wrote only its shell line (C15 L3)")
+        else:
+            when = one("date")
+            L.add("C15 L5 L6 L3", "probe output (%s, %s%s): %s; %s; pwd %s; umask %s" % (
+                when, "complete" if out.get("complete") else "CUT SHORT", ", " + shell if shell else "", one("id"),
+                one("home"), one("pwd"), one("umask")))
+            fd = out.get("fd") or {}
+            vals = (out.get("env") or {}).get("values") or {}
+            names = (out.get("env") or {}).get("names_only") or []
+            L.add("C15 L8 D4 L7", "stdout -> %s, stderr -> %s; parent: %s; %s; %d not allowlisted (names in the "
+                  "JSON)" % (fd.get("1", "?"), fd.get("2", "?"), one("parent"),
+                             " ".join("%s=%s" % (k, vals[k]) for k in ("XDG_RUNTIME_DIR", "WAYLAND_DISPLAY",
+                                                                       "XDG_CONFIG_HOME") if k in vals) or
+                             "no XDG_RUNTIME_DIR or WAYLAND_DISPLAY", len(names)))
+            misc = out.get("misc") or {}
+            L.add("C15 L4 D21", "beside it: %s; %s; .next: %s" % (
+                menu_procs_words(s.get("ps", [])), " ".join("%s=%s" % kv for kv in misc.items()) or "no switches",
+                " | ".join(x.strip() for x in s.get("next", []) if x.strip())[:60] or "none"))
+            L.add("C15 I15 L22", "input/DRM holders: %s; Wi-Fi: %s" % (
+                holders_words(s.get("holders", [])), " ".join(out.get("wifi") or []) or "not said"))
     sig = p.get("signals")
     s = (out or {}).get("sections") or {}
-    ign = next((x.split("(", 1)[1].rstrip(")") for x in s.get("self", []) if x.startswith("SigIgn") and "(" in x),
-               None)
+    # QUIT is left out: bash ignores it by itself, so it says nothing about how the probe was started.
+    ign = " ".join(n for n in sig_ignored(s.get("self", [])) if n != "QUIT")
     held = [x.strip() for x in s.get("hold", []) if x.strip()]
     L.add("C16 I17 I21", "hold flag: %s; probe pid %s: %s; signals: %s%s%s" % (
         "on" if p.get("hold") else "off", p.get("pid") or "-",
         "running" if p.get("alive") else "not running", ", ".join(sig[-4:]) if sig else "none recorded",
-        "; ignored when started: %s" % ign if ign else "", "; its last hold: %s" % held[-1] if held else ""))
+        "; ignored when started (its trap can't catch those): %s" % ign if ign else "",
+        "; its last hold: %s" % held[-1] if held else ""))
+
+
+def sig_ignored(lines):
+    """The signal names in the probe's "SigIgn <hex> (INT QUIT)" line (its self section)."""
+    return next((x.split("(", 1)[1].rstrip(")").split() for x in lines if x.startswith("SigIgn") and "(" in x), [])
+
+
+# The probe's shell lines that mean it wrote that line alone and ended (run by sh, sourced, or read by bash on stdin
+# or from -c): no other section, and no hold.
+NOT_A_RUN = ("not bash", "sourced", "not a file")
+
+
+def l3_rule(shell, r):
+    """What the probe's shell line means for DS-1's launch script (L3)."""
+    if shell.startswith("not a file"):
+        return ("the menu fed the script to bash (on stdin or with -c), not as a file: the launch script may use bash "
+                "but can't find its own folder from $0 or BASH_SOURCE (the binary's path must be fixed)")
+    if shell.startswith("sourced"):
+        return ("the menu sources app scripts into its own bash: the launch script may use bash but must not exit or "
+                "exec, nor leave a cd, traps or redirects behind (its body in a subshell)")
+    argv0 = (shell.split(" argv ", 1)[1:] or [""])[0].split(" ")[0]
+    if ((r.get("C27") or {}).get("bash") or {}).get("real") == "busybox" or argv0.endswith("/bash"):
+        return ("/bin/bash is busybox here (C27, or its argv), so its #! line may itself have run ash, not the menu: "
+                "the launch script must be plain sh")
+    return "the menu ran it with sh: the launch script must be plain sh (or re-exec itself under bash)"
 
 
 def s_input(L, r):
@@ -1194,13 +1316,21 @@ def s_input(L, r):
         if "rk3568-keys" in low:  # I20: only the gamepad's repeats matter (the hat D-pad never repeats)
             parts.append("EV_REP" if EV_REP in ev else "no EV_REP")
         rd = readers.get("/dev/input/" + e["event"]) or []
-        L.add(ids, "%s %r (read by %s): %s%s" % (e["event"], name, who(rd) or "nobody", ", ".join(parts),
-                                                 "".join("; " + n for n in notes)))
+        L.add(ids, "%s %r (%s): %s%s" % (e["event"], name, "read by %s" % (who(rd) or "nobody") if "C21" in r else
+                                         "readers not read", ", ".join(parts), "".join("; " + n for n in notes)))
     if not c17.get("events"):
         L.add("C17 I1", "input: no /sys/class/input/event*")
-    if c21.get("unreadable"):
-        L.add("C21", "%d processes' open files couldn't be read (not root?): the readers above may be short" %
-              c21["unreadable"])
+    if "C21" not in r:  # a deadline or an error before C21: "nobody" above would be a wrong answer
+        L.add("C21 I15 I19", "who has the input and DRM devices open: not read (see errors)")
+    else:
+        num = lambda k: int(re.sub(r"\D", "", k) or 0)  # noqa: E731
+        L.add("C21 I15 I19", "who has them open now (from this ssh; C15 says inside an app): %s; DRM %s%s" % (
+            "; ".join("%s %s" % (os.path.basename(k), who(v)) for k, v in sorted(readers.items(),
+                                                                               key=lambda kv: num(kv[0])))
+            or "nobody", "; ".join("%s %s" % (os.path.basename(k), who(v))
+                                   for k, v in sorted((c21.get("dri") or {}).items())) or "nobody",
+            "; %d processes' open files couldn't be read (not root?), so this may be short" % c21["unreadable"]
+            if c21.get("unreadable") else ""))
     nodes = []
     for n in r.get("C18") or []:
         ks = n.get("keys") or []
@@ -1215,6 +1345,26 @@ def s_input(L, r):
                               if "lines" in d else missing(d.get("why"))) for f, d in c22.items())
     L.add("C18 I2 I3 I4 I7", "DT keys: %s" % ("; ".join(nodes) or "no key, joy or hall node"))
     L.add("C22 I9", "the gamepad's SDL entry (1900b655), for the record: %s (in the JSON)" % (gc or "?"))
+
+
+def ca_words(c29):
+    """C29's CA line: how many roots Go would load (its first bundle file that reads, then both folders: L24), and
+    8.7.2 only when that is none; and the bundle files before Go's that are there but don't read."""
+    files = c29.get("files") or []
+    dirs = c29.get("dirs") or {}
+    go = next((f for f in files if f.get("read")), None)
+    unread = [f["path"] for f in files[:files.index(go) if go else len(files)] if f.get("exists")]
+    parts = ["%d from %s (%d kB)" % (c29.get("bundle_roots", 0), go["path"], go["bytes"] // 1024) if go else
+             "no bundle file reads"]
+    for d in ("/etc/ssl/certs", "/etc/pki/tls/certs"):
+        v = dirs.get(d)
+        n = v.get("entries", 0) if isinstance(v, dict) else 0
+        parts.append("no %s" % d if not isinstance(v, dict) else
+                     "%d more from %s (%d entr%s)" % (v.get("new", 0), d, n, "y" if n == 1 else "ies"))
+    n = c29.get("go_roots") or 0
+    head = "Go would have %d root%s" % (n, "" if n == 1 else "s") if n else \
+        "Go would have NO roots (8.7.2 decides what meshflash does)"
+    return "CA: %s: %s" % (head, ", ".join(parts)), unread
 
 
 def s_files(L, r, pc):
@@ -1253,17 +1403,14 @@ def s_files(L, r, pc):
         (missing(c26.get("sshd_config_why")) or "defaults"), who(c26.get("sshd") or []) or "not running",
         who(c26.get("avahi") or []) or "not running"))
     c29 = r.get("C29") or {}
-    have = [f for f in c29.get("files") or [] if f.get("exists")]
-    dirs = c29.get("dirs") or {}
-    if have:
-        f = have[0]
-        ca = "%s, %d certs, %d kB: Go reads it (the first of its six there)" % (
-            f["path"], f["certs"], f["bytes"] // 1024)
-    else:
-        ca = "NONE of Go's six bundle files (8.7.2 decides what meshflash does)"
-    L.add("C29 L23 L24 [8.7.2]", "CA: %s; /etc/ssl/certs: %s entries%s" % (
-        ca, dirs.get("/etc/ssl/certs"), "; SSL_CERT_* set: " + " ".join(c29["env_names"]) if c29.get("env_names")
-        else ""))
+    ca, unread = ca_words(c29)
+    L.add("C29 L23 L24 [8.7.2]", ca)
+    if unread:  # lines of their own, so none is cut at LINE_MAX
+        L.add("C29 L24", "Go skips %s: there, but it doesn't read (a dangling link?)" % " ".join(unread))
+    if c29.get("env_names"):
+        L.add("C29 L24", "set in this ssh login's environment: %s (Go reads SSL_CERT_FILE and SSL_CERT_DIR in "
+              "place of its own lists)" %
+              " ".join(c29["env_names"]))
     net = c29.get("net")
     if isinstance(net, list):
         parts = []
@@ -1492,7 +1639,8 @@ def first_line(path):
             "first": b.split(b"\n")[0][:120].decode("utf-8", "replace") if b"\0" not in b[:512] else "(binary)"}
 
 def alive():
-    pid = text(PROBE_PID, 64)
+    pid, why = text_file(PROBE_PID, 64)  # a plain file only: a FIFO there would block a plain read
+    pid = (pid or "").strip()
     if not pid or not pid.isdigit():
         return None
     return int(pid) if b"meshflash-probe" in (read("/proc/%s/cmdline" % pid, 4096) or b"") else None
@@ -1536,9 +1684,8 @@ if A.action in ("install", "remove"):
         refuse("%s %s there and doesn't carry the probe's mark line, so it isn't the probe's" % (
             " and ".join(bad), "is" if len(bad) == 1 else "are"), foreign={p: first_line(p) for p in bad})
     pid = alive()
-    if pid:
-        refuse("the probe is running now (pid %d, holding the menu away): release it first, wait for the menu, "
-               "then try again" % pid)
+    if pid:  # the PC's words say what to do next, by whether the hold flag is still on
+        refuse("the probe is running now (pid %d, holding the menu away)" % pid, running=pid, hold=exists(HOLD))
 
 if A.action == "install":
     bash = realpath("/bin/bash")
@@ -1574,7 +1721,7 @@ if A.action == "install":
             else ""), wrote=made, removed=gone)
     b = read(PROBE_SCRIPT, 1 << 20) or b""
     r.update(ok=True, sha256=hashlib.sha256(b).hexdigest(), bytes=len(b), replaced=states[PROBE_SCRIPT] == "ours",
-             out=states[PROBE_OUT])
+             out=states[PROBE_OUT], hold=exists(HOLD))
 elif A.action == "remove":
     gone = []
     for p, s in sorted(states.items()):
@@ -1633,8 +1780,10 @@ APPS_PATH = "Applications -> Apps -> meshflash-probe"
 MAKE_PROBE = "make device-probe-rgds ACTION=%s RGDS=root@<address>"
 
 
-def tmp_line(t):
-    """Whether what DS-0 left in /tmp/meshflash-ds0 goes at the next restart: only if /tmp is memory there."""
+def tmp_line(t, command=True):
+    """Whether what DS-0 left in /tmp/meshflash-ds0 goes at the next restart: only if /tmp is memory there. The
+    command to delete it comes only with remove (command=True): at hold or release the folder holds the flag 3a
+    needs, and the touch step's saved tpctrl."""
     if not t:
         return None
     if t.get("memory"):
@@ -1642,9 +1791,15 @@ def tmp_line(t):
             rl.WORK, t.get("on"), t.get("type"))
     if t.get("work") is None:
         return "%s isn't there." % rl.WORK
-    return ("%s is NOT memory here (it is on %s, which is %s), so what DS-0 left there stays after a restart: %s. To "
-            "delete it (your call): ssh root@<address> rm -r %s" % (
-                "/tmp", t.get("on") or "?", t.get("type") or "?", " ".join(t["work"]) or "nothing", rl.WORK))
+    work = t["work"]
+    head = "%s is NOT memory here (it is on %s, which is %s), so what DS-0 left there stays after a restart: %s." % (
+        "/tmp", t.get("on") or "?", t.get("type") or "?", " ".join(work) or "nothing")
+    if not command:
+        return head + " Step 4 (%s) gives the command to delete it, once 3a is done." % (MAKE_PROBE % "remove")
+    keep = [(w, n) for w, n in (("touch-tpctrl.txt", "a tpctrl value the touch step couldn't confirm it put back"),
+                                ("lid.json", "the lid step's capture, if its summary doesn't have it")) if w in work]
+    return head + " To delete it (your call): ssh root@<address> rm -r %s%s" % (
+        rl.WORK, " (look first: %s)" % "; ".join("%s holds %s" % kv for kv in keep) if keep else "")
 
 
 def probe_words(r, data):
@@ -1659,6 +1814,11 @@ def probe_words(r, data):
             ", NOT the same as %s: run it again" % shown(PROBE_FILE))]
         if r.get("out") == "ours":
             lines.append("An older %s is there: the probe writes it again when it runs." % rl.PROBE_OUT)
+        if r.get("hold"):
+            lines.append("Next, on the DS+: %s. The hold flag is on, so it writes %s beside itself and then keeps "
+                         "running, so the menu stays away, until %s or 15 minutes." % (
+                             APPS_PATH, os.path.basename(rl.PROBE_OUT), MAKE_PROBE % "release"))
+            return same, lines
         lines += ["Next, on the DS+: %s. It writes %s beside itself and ends within a few seconds, and the "
                   "menu comes back. Then the check (make device-check-rgds) folds what it wrote into its summary."
                   % (APPS_PATH, os.path.basename(rl.PROBE_OUT)),
@@ -1677,15 +1837,19 @@ def probe_words(r, data):
         lines = ["Hold flag %s: %s." % ("already on" if r.get("already") else "on", rl.HOLD)]
         t = r.get("tmp") or {}
         if t and not t.get("memory"):
-            lines.append(tmp_line(t))
-        if r.get("alive"):
+            lines.append(tmp_line(t, command=False))
+        if r.get("installed") == "foreign":
+            lines.append("A file that isn't the probe's is at %s: %s refuses and shows it, with your own commands to "
+                         "look at it and delete it." % (rl.PROBE_SCRIPT, MAKE_PROBE % "install"))
+        elif r.get("installed") != "ours":  # first the install: Apps has no meshflash-probe to start yet
+            lines.append("The probe isn't installed yet: %s first, then start it from Apps (%s; the hold flag stays "
+                         "on)." % (MAKE_PROBE % "install", APPS_PATH))
+        elif r.get("alive"):
             lines.append("The probe is already running (pid %d) and holding." % r["alive"])
         else:
             lines.append("Now on the DS+: %s. It writes its output, then keeps running, so the menu stays away, "
                          "until %s or 15 minutes. The screens may stay as they are, or dark: that is the probe "
                          "holding, not a crash." % (APPS_PATH, MAKE_PROBE % "release"))
-        if r.get("installed") != "ours":
-            lines.append("The probe isn't installed yet: %s first." % (MAKE_PROBE % "install"))
         return True, lines
     lines = ["Hold flag %s: %s." % ("removed" if r.get("was") else "wasn't on", rl.HOLD)]
     if r.get("still"):
@@ -1698,7 +1862,9 @@ def probe_words(r, data):
         lines.append("The probe wasn't running.")
     t = r.get("tmp") or {}
     if t and not t.get("memory"):
-        lines.append(tmp_line(t))
+        lines.append(tmp_line(t, command=False))
+    lines.append("If Auto Lock is at its shortest for step 4's idle round and that round is done, set it back in "
+                 "Settings once the menu is back.")
     return True, lines
 
 
@@ -1708,6 +1874,12 @@ def refused_words(r):
         lines = ["FAILED: %s. Run it again once that is put right." % r.get("why")]
     else:
         lines = ["REFUSED, nothing changed on the DS+: %s." % r.get("why")]
+    if r.get("running") and r.get("hold"):
+        lines.append("Release it first: %s, wait for the menu, then run this again." % (MAKE_PROBE % "release"))
+    elif r.get("running"):
+        lines.append("The hold flag is already off, so the probe should have ended: wait for the menu, then run this "
+                     "again. If the menu doesn't come back, the probe ends by itself 15 minutes after it started "
+                     "(counted in seconds slept: not while it is stopped).")
     for path, f in sorted((r.get("foreign") or {}).items()):
         what = ("%d bytes, first line %r" % (f.get("bytes") or 0, f.get("first", "")) if f.get("type") == "file"
                 else "a %s, not a file" % f.get("type"))
@@ -1849,6 +2021,7 @@ def _args(ap):
 A, G = start(_args)
 on_signals(A.deadline, poll=True)  # a signal only sets a flag: nothing can interrupt the put-back below
 ctl = Ctl()
+TPCTRL_SAVED = WORK + "/touch-tpctrl.txt"
 touch = [d for d in input_devices() if is_touch(d)]
 out("S", probe=probe_state(), dmenu=running(("dmenu.bin",)), touch=[[d["event"], d["name"]] for d in touch],
     misc=misc(), subscreen=running(("subscreen.dge", "subscreen")))
@@ -1873,8 +2046,17 @@ try:
         r["axes"] = axes
         out("D", event=d["event"], name=d["name"], keys=d["caps"]["key"], axes=axes, props=d["props"])
         was = text(TPCTRL, 64)
+        # An earlier run's saved value, left because its put-back wasn't confirmed (a good run removes it): saving
+        # over it would lose the value to put back, so a run that finds one tpctrl doesn't match writes nothing.
+        left, why = text_file(TPCTRL_SAVED, 64)
+        left = (left or "").strip() or None
         if was is None or not re.match(r"^\d{1,3}$", was):
             r["why"] = "tpctrl can't be read (%r), so it isn't written" % was
+        elif left is not None and left != was:
+            r["leftover"] = {"saved": left, "now": was}
+            r["why"] = ("an earlier touch step left tpctrl at %s; the value it saved before it is %s, in %s. Put it "
+                        "back first: ssh root@<address> 'cat %s > %s', then run the step again. Nothing was written" %
+                        (was, left, TPCTRL_SAVED, TPCTRL_SAVED, TPCTRL))
         else:
             work_write("touch-tpctrl.txt", was + "\n")  # the value to put back, should this program die
             saved = was
@@ -1926,6 +2108,11 @@ finally:
             write_tpctrl(saved)
             back = text(TPCTRL, 64)
             r.update(restored=back == saved, reads=back)
+            if back == saved:  # confirmed: the copy kept in case the link dropped is no longer needed
+                try:
+                    os.remove(P(TPCTRL_SAVED))
+                except OSError:
+                    pass
         except Exception as e:
             r.update(restored=False, restore_error="%s: %s" % (type(e).__name__, e))
         try:
@@ -1956,8 +2143,9 @@ def save():
     os.replace(P(WORK + "/lid.json.new"), P(WORK + "/lid.json"))
 
 def snap():
+    # boards: each serial port's USB device and devnum, so a board that re-enumerated in the sleep shows (U22).
     return {"clocks": clocks(), "wakeup_count": wakeup_count(), "suspend_stats": suspend_stats(), "by_id": by_id(),
-            "ttys": serial_ttys(), "probe": probe_state()}
+            "ttys": serial_ttys(), "boards": tty_usb(), "probe": probe_state()}
 
 fds = {}
 try:
@@ -2043,7 +2231,7 @@ def alive_pid(pid):
     return str(pid or "").isdigit() and (os.path.exists("/proc/%s" % pid) if FAKE else exists("/proc/%s" % pid))
 
 busy = bool(prev and not prev.get("done") and alive_pid(prev.get("pid")))
-out("S", probe=probe_state(), dmenu=running(("dmenu.bin",)), busy=busy, by_id=by_id(),
+out("S", probe=probe_state(), dmenu=running(("dmenu.bin",)), busy=busy, by_id=by_id(), ttys=serial_ttys(),
     pwrkey=[[d["event"], d["name"]] for d in input_devices() if "pwrkey" in d["name"].lower()])
 r = {"ok": False}
 try:
@@ -2647,6 +2835,11 @@ def need_probe(h, st, need=None):
         h.tell("The probe is holding (pid %s%s), so the menu is away." % (
             p.get("pid"), "" if left is None else ", %s left" % mins(max(0, left))))
         return
+    shell = p.get("shell") or ""
+    if shell.startswith(NOT_A_RUN):  # starting it from Apps again would only do the same
+        raise Abort("Not started: the probe's last run wasn't under bash (C15 L3: %s), so it wrote that line alone "
+                    "and can't hold, and the steps of 3a can't run with it. Stop here and tell Claude (a probe that "
+                    "holds without bash would be a change to it). Nothing was read." % shell, 2)
     if not p.get("installed"):
         how = "%s, then %s, then on the DS+ %s" % (MAKE_PROBE % "install", MAKE_PROBE % "hold", APPS_PATH)
     elif not p.get("hold"):
@@ -2716,8 +2909,10 @@ BUTTON_PROMPTS = (
     ("stick left", "the stick left (all the way, then let go)", "I8"),
     ("stick right", "the stick right (all the way, then let go)", "I8"),
     ("volume up", "volume up", "I5"), ("volume down", "volume down", "I5"),
-    # C19's "second ADC key" (I7): a key nobody has named yet, if the DS+ has one.
-    ("another button", "any other button, one I haven't named yet (never Power)", "I7"),
+    # C19's "second ADC key" (I7): a key nobody has named yet, if the DS+ has one. Menu and Return are named here,
+    # though asked next: they may end the probe.
+    ("another button", "any other button you can find, but not Menu (the RG button) or Return (they come next), and "
+                       "never Power", "I7"),
     ("Menu", "Menu (the RG button)", "I3"), ("Return", "Return", "I7"))
 # What the research says each sends: (type, code[, sign]). I2 by the printed letter; I3, I7 likely; I5 confirmed.
 BUTTON_EXPECT = {
@@ -2801,7 +2996,9 @@ def button_answer(label, evs, devs, how, secs=BUTTON_SECS):
     for e in other:
         parts.append("%s %s %d on %s" % (EV_TYPE_NAMES.get(e["y"], e["y"]), code_name(e["y"], e["c"]), e["v"],
                                          dev_label(devs, e["e"])))
-    return "%s: %s%s" % (label, "; ".join(parts), expect_words(label, rec["first"])), rec
+    known = label == "another button" and first["y"] == 1 and first["c"] in RESEARCH_KEYS
+    return "%s: %s%s%s" % (label, "; ".join(parts), expect_words(label, rec["first"]),
+                           " (a button named elsewhere, not a new one)" if known else ""), rec
 
 
 def expect_words(label, first):
@@ -2918,10 +3115,20 @@ def hands_buttons(h):
     if stopped:
         h.say("C19 not asked: %s" % ", ".join(p[0] for p in BUTTON_PROMPTS[stopped - 1:]))
     p = res.get("probe") or {}
-    h.say("C19 C16 the probe after Menu and Return: %s" % (
-        "not known (no answer at the end)" if not res else probe_now(p) +
+    # Only the keys pressed are named: a skipped or never-asked one says nothing about I17.
+    pressed = [x["label"] for x in recs if x["label"] in ("Menu", "Return") and x["first"]]
+    state = "not known (no answer at the end)" if not res else probe_now(p) + (
         # no stop line of its own: something ended it, likely one of those keys
-        (" (hands signals tells which key does that)" if not p.get("alive") and not p.get("stop") else "")))
+        " (hands signals tells which key does that)" if pressed and not p.get("alive") and not p.get("stop") else "")
+    if pressed:
+        h.say("C19 C16 the probe after %s: %s" % (" and ".join(pressed), state))
+    else:
+        h.say("C19 C16 the probe at the end: %s (Menu and Return not pressed: nothing about I17)" % state)
+
+
+# s: under protocol B or single touch a contact down for less is one of I13's ghosts (two frames at 100 Hz, as A's
+# rule of two frames).
+TOUCH_MIN_S = 0.02
 
 
 class Touches:
@@ -2931,12 +3138,17 @@ class Touches:
       slot's values persist, so a new contact keeps the slot's last position until it moves;
     - protocol A (SYN_MT_REPORT, no slots): every frame lists every contact down, each ended by SYN_MT_REPORT, and
       a frame listing none (BTN_TOUCH 0, or an empty report) lifts them all. The kernel doesn't drop repeated MT
-      values without slots, so ABS_MT_TRACKING_ID comes again in each frame (Rockchip's gt9xx with
-      GTP_ICS_SLOT_REPORT 0, the stock driver): a contact is matched to the last frame's by that id, or by order;
+      values without slots, so ABS_MT_TRACKING_ID comes again in each frame (as Rockchip's gt9xx sends with
+      GTP_ICS_SLOT_REPORT 0; which protocol the stock driver uses is what C24 finds out, I12): a contact is
+      matched to the last frame's by that id, or by order;
     - single touch (ABS_X/Y and BTN_TOUCH alone).
 
     Which one is decided per frame, after its SYN_REPORT, so a BTN_TOUCH seen before the frame's MT values can't
-    start a contact of the wrong kind."""
+    start a contact of the wrong kind.
+
+    A short contact (I13's ghosts) is judged by frames under A, where every frame arrives, and by time under B and
+    single touch: there the input core drops a value that didn't change and a frame left with nothing but its
+    SYN_REPORT, so a stylus held still sends one frame between down and up (real())."""
 
     def __init__(self):
         self.mode = None  # "A", "B" or "single", from the first frame that shows it
@@ -2948,6 +3160,7 @@ class Touches:
         self.xy = [None, None]
         self.contacts = []
         self.seen = set()
+        self.last_t = None  # the last event's time: the end of a contact still down at close()
 
     @staticmethod
     def _new(t, cid=None):
@@ -2961,6 +3174,7 @@ class Touches:
     def feed(self, e):
         """One event (the dict the DS+ sent); returns the contacts its frame ended (at SYN_REPORT)."""
         y, c, v, t = e["y"], e["c"], e["v"], e["t"]
+        self.last_t = t
         if y == 0 and c == 0:
             return self._frame(t)
         self.seen.add({(3, 47): "slot", (3, 57): "tracking", (3, 53): "mt_xy", (3, 54): "mt_xy", (3, 0): "xy",
@@ -3070,6 +3284,21 @@ class Touches:
             self.single = None
         return self.contacts
 
+    def duration(self, c):
+        """How long a contact was down, by the DS+'s event times (s): from its first frame to the frame that lifted
+        it, or to the last event for one still down at the end."""
+        end = c["end"] if c["end"] is not None else self.last_t
+        return max(0.0, end - c["start"]) if end is not None and c["start"] is not None else 0.0
+
+    def real(self, c):
+        """A real contact, not one of I13's ghosts: two frames down under A, TOUCH_MIN_S under B and single touch."""
+        if self.mode == "A":
+            return c["frames"] >= 2
+        return self.duration(c) >= TOUCH_MIN_S
+
+    def rule(self):
+        return "two frames" if self.mode == "A" else "%d ms" % round(TOUCH_MIN_S * 1000)
+
     def protocol(self, axes):
         caps = "ABS_MT_SLOT in its capabilities" if "47" in axes else "no ABS_MT_SLOT in its capabilities"
         if self.mode == "B":
@@ -3082,12 +3311,14 @@ class Touches:
         return "not seen (no contact came; %s)" % caps
 
 
-def corner_words(contacts, axes):
-    """Where the first and last real taps were, and what that says about the panel's axes (I12)."""
-    real = [c for c in contacts if c["frames"] >= 2 and c["first"]]
-    if len(real) < 2:
-        return "fewer than two taps that lasted two frames (%d): the corners weren't measured" % len(real)
-    a, b = real[0]["first"], real[-1]["first"]
+def corner_words(contacts, axes, real=None, rule="two frames"):
+    """Where the first and last real taps were, and what that says about the panel's axes (I12). real(contact)
+    tells a tap from a ghost (Touches.real; by default two frames down). Two taps on one diagonal (top-left, then
+    bottom-right) tell a flip or a turn, but not X and Y swapped: those points stay where they are."""
+    taps = [c for c in contacts if c["first"] and (real(c) if real else c["frames"] >= 2)]
+    if len(taps) < 2:
+        return "fewer than two taps that lasted %s (%d): the corners weren't measured" % (rule, len(taps))
+    a, b = taps[0]["first"], taps[-1]["first"]
     xr, yr = axes.get("53") or axes.get("0"), axes.get("54") or axes.get("1")
     xm, ym = (xr["max"] if xr else 1024), (yr["max"] if yr else 768)
 
@@ -3098,15 +3329,18 @@ def corner_words(contacts, axes):
         return v > 0.8 * m
 
     if lo(a[0], xm) and lo(a[1], ym) and hi(b[0], xm) and hi(b[1], ym):
-        verdict = "unrotated, as expected (about (0,0) and (%d,%d))" % (xm - 1, ym - 1)
+        verdict = ("as expected (about (0,0) and (%d,%d)): unrotated, or X and Y swapped (two taps on one diagonal "
+                   "can't tell those apart)" % (xm - 1, ym - 1))
     elif hi(a[0], xm) and hi(a[1], ym) and lo(b[0], xm) and lo(b[1], ym):
-        verdict = "both axes flipped (turned 180 degrees)"
+        verdict = "both axes flipped (turned 180 degrees), or swapped across the other diagonal"
     elif hi(a[0], xm) and lo(a[1], ym) and lo(b[0], xm) and hi(b[1], ym):
-        verdict = "X flipped"
+        verdict = "X flipped, or turned 90 degrees"
     elif lo(a[0], xm) and hi(a[1], ym) and hi(b[0], xm) and lo(b[1], ym):
-        verdict = "Y flipped"
+        verdict = "Y flipped, or turned 90 degrees the other way"
     else:
         verdict = "neither corner where expected: look at the numbers"
+    if xm < ym:  # the panel is 1024x768 landscape (D3): a portrait range points to a swap
+        verdict += "; the controller's ranges are portrait (%dx%d): X and Y are likely swapped" % (xm, ym)
     return "first tap at (%d,%d), last at (%d,%d) of %dx%d: %s" % (a[0], a[1], b[0], b[1], xm, ym, verdict)
 
 
@@ -3129,7 +3363,8 @@ def touch_after(h):
         before = h.tp.get("before")
         h.say("C24 I14 tpctrl: the DS+ never said whether it wrote it (the link, or its program, ended first). Look: "
               "ssh root@<address> cat %s. If it reads 0, put it back: ssh root@<address> 'cat %s > %s' (the value "
-              "saved before the step%s); if that file isn't there, the step never wrote tpctrl." % (
+              "saved before the step%s); if that file isn't there, the step never wrote tpctrl, or put it back "
+              "itself." % (
                   TPCTRL_PATH, TPCTRL_SAVED, TPCTRL_PATH, ", %s" % before if before else ""))
         return
     if h.tp.get("ok") is True or (h.tp.get("restored") == saved and h.tp.get("reads") == saved):
@@ -3174,9 +3409,9 @@ def hands_touch(h):
                        "(%d s; Enter ends it sooner)" % TOUCH_SECS)
             elif k == "E":
                 for c in tc.feed(v):
-                    h.tell("  contact %d: down at %s, %d frame%s" % (
+                    h.tell("  contact %d: down at %s, %d frame%s, %d ms" % (
                         len(tc.contacts), "(%d,%d)" % c["first"] if c["first"] else "?", c["frames"],
-                        "" if c["frames"] == 1 else "s"))
+                        "" if c["frames"] == 1 else "s", round(tc.duration(c) * 1000)))
         elif kind == "key":
             if v is None:
                 raise KeyboardInterrupt
@@ -3188,6 +3423,8 @@ def hands_touch(h):
             break
     h.sess.close(10)
     h.done = True  # its end is no failure now: the questions below still wait for the owner
+    if res is not None and res.get("leftover"):  # an earlier run's saved tpctrl: nothing was written or measured
+        raise Abort("C24 not started: %s." % res["why"], 2)
     if res is None:
         h.say("C24 FAILED: %s" % h.ended())
     elif not res.get("ok") and res.get("why"):
@@ -3199,11 +3436,13 @@ def hands_touch(h):
     contacts = tc.close()
     h.say("C24 I12 protocol: %s; %d contact%s" % (tc.protocol(axes), len(contacts), "" if len(contacts) == 1 else
                                                   "s"))
-    h.say("C24 I12 corners: %s" % corner_words(contacts, axes))
-    ghosts = [c for c in contacts if c["frames"] < 2]
-    h.say("C24 I13 short contacts (down for under two frames): %s" % (
-        "none" if not ghosts else "%d, at %s" % (len(ghosts), " ".join(
-            "(%d,%d)" % c["first"] if c["first"] else "(no position)" for c in ghosts))))
+    h.say("C24 I12 corners: %s" % corner_words(contacts, axes, tc.real, tc.rule()))
+    ghosts = [c for c in contacts if not tc.real(c)]
+    h.say("C24 I13 short contacts (down for under %s%s): %s" % (
+        tc.rule(), "" if tc.mode == "A" else "; not A, so judged by time: the kernel passes on only frames that "
+        "change, and a stylus held still sends one", "none" if not ghosts else "%d, at %s" % (len(ghosts), " ".join(
+            "%s %d ms" % ("(%d,%d)" % c["first"] if c["first"] else "(no position)", round(tc.duration(c) * 1000))
+            for c in ghosts))))
     if res is not None and "probe" in res:
         h.say("C24 C16 the probe after the taps: %s" % probe_now(res.get("probe") or {}))
     seen = h.key("Did a tap open or change anything on either screen? Type what, or just Enter for nothing.").strip()
@@ -3218,10 +3457,24 @@ def hold_note(c):
 # Never Power: it sleeps the DS+, and the lid step measures what a sleep does to an app (C16's power press, I19).
 SIGNAL_ACTIONS = (("Menu", "Menu (the RG button) once"), ("Return", "Return once"),
                   ("Menu+Start", "Menu and Start together, once"))
-# C16's last part, optional: Auto Lock, which is set at the menu, so before the probe started.
+# C16's last part, optional: Auto Lock, which is set at the menu, so before the probe started. Skipping is the
+# default (Enter alone, as at the prompts before it): only y measures it.
 AUTOLOCK = ("Optional, C16's last part: only if Auto Lock was set to its shortest in Settings before the probe "
-            "started. Leave the DS+ untouched for longer than that time (it may lock, or sleep: then wake it), then "
-            "press Enter here; or type s and Enter to skip it.")
+            "started. Leave the DS+ untouched for longer than that time (it may lock, or sleep: then, to wake it, %s), "
+            "then type y and Enter here. Just Enter skips it (if Auto Lock wasn't set)." % rl.WAKE)
+AUTOLOCK_BACK = ("Set Auto Lock back in Settings once the menu is back (step 6's release, or a fresh start of the "
+                 "probe before step 5).")
+
+
+def ignored_note(p):
+    """A signal the probe was started with ignored can't be trapped by its shell (QUIT is bash's own), so "none"
+    doesn't mean the menu didn't send it; meshflash, a Go program, would get it (signal.Notify)."""
+    ign = [n for n in p.get("ignored") or [] if n in ("HUP", "INT", "TERM")]
+    if not ign:
+        return ""
+    return ("; %s can't show here: ignored when the probe started, so its trap can't catch %s (meshflash, a Go "
+            "program, would get %s)" % ("/".join(ign), "it" if len(ign) == 1 else "them",
+                                        "it" if len(ign) == 1 else "them"))
 
 
 def hands_signals(h):
@@ -3229,8 +3482,8 @@ def hands_signals(h):
     st = h.state()
     need_probe(h, st, PROBE_NEED["signals"])
     base = len((st.get("probe") or {}).get("signals") or [])
-    h.say("C16 before: probe pid %s holding; %d signal line%s so far; %s" % (
-        st["probe"].get("pid"), base, "" if base == 1 else "s", dmenu_words(st)))
+    h.say("C16 before: probe pid %s holding; %d signal line%s so far; %s%s" % (
+        st["probe"].get("pid"), base, "" if base == 1 else "s", dmenu_words(st), ignored_note(st["probe"])))
     h.go("Press Enter here to start.")
     pid = st["probe"].get("pid")
     for label, words in SIGNAL_ACTIONS:
@@ -3240,9 +3493,9 @@ def hands_signals(h):
         sig = p.get("signals") or []
         new = sig[base:]
         base = len(sig)
-        h.say("C16 I17 %s: the probe %s; new signals: %s; %s%s" % (
+        h.say("C16 I17 %s: the probe %s; new signals: %s%s; %s%s" % (
             label, "is still running" if p.get("alive") and p.get("pid") == pid else "ENDED",
-            ", ".join(new) or "none", dmenu_words(c), hold_note(c)))
+            ", ".join(new) or "none", ignored_note(p), dmenu_words(c), hold_note(c)))
         if not (p.get("alive") and p.get("pid") == pid) and label != SIGNAL_ACTIONS[-1][0]:
             t = h.key("For the next one it must be running again: on the DS+, %s, then press Enter here (or type s "
                       "and Enter to stop here)." % APPS_PATH)
@@ -3270,21 +3523,25 @@ def autolock(h):
         h.say("C16 Auto Lock: not measured (the probe isn't running)")
         return
     pid, base = p.get("pid"), len(p.get("signals") or [])
-    if h.key(AUTOLOCK).strip().lower() == "s":
+    t0 = time.monotonic()
+    if h.key(AUTOLOCK).strip().lower() != "y":
         h.say("C16 Auto Lock: skipped (not measured)")
         return
+    idle = time.monotonic() - t0  # by this PC's clock: how long the DS+ was left untouched
     try:
         c = ask_check(h, "after idle")
     except Abort as e:
-        h.say("C16 Auto Lock: the link dropped during the idle (the DS+ may have slept: %s). Wake it, then run make "
-              "device-check-rgds RGDS=root@<address>: its C16 line shows whether the probe lived and what it got." %
-              str(e).replace("FAILED: ", "")[:120])
+        h.say("C16 Auto Lock: the link dropped during the idle of %d s (the DS+ may have slept: %s). To wake it, %s; "
+              "then run make device-check-rgds RGDS=root@<address>: its C16 line shows whether the probe lived and "
+              "what it got." % (idle, str(e).replace("FAILED: ", "")[:120], rl.WAKE))
+        h.tell(AUTOLOCK_BACK)
         return
     p = c.get("probe") or {}
     sig = (p.get("signals") or [])[base:]
-    h.say("C16 I17 I21 Auto Lock idle: the probe %s; new signals: %s; %s%s" % (
-        "is still running" if p.get("alive") and p.get("pid") == pid else probe_now(p),
-        ", ".join(sig) or "none", dmenu_words(c), hold_note(c)))
+    h.say("C16 I17 I21 Auto Lock idle (%d s untouched, by this PC's clock): the probe %s; new signals: %s%s; %s%s" % (
+        idle, "is still running" if p.get("alive") and p.get("pid") == pid else probe_now(p),
+        ", ".join(sig) or "none", ignored_note(p), dmenu_words(c), hold_note(c)))
+    h.tell(AUTOLOCK_BACK)
 
 
 def ask_check(h, label):
@@ -3400,16 +3657,18 @@ def wayland_words(t):
     """What wayland-info or weston-info printed, in a few lines: the globals and versions, wl_shm's formats, and
     each output's name, position, mode and transform."""
     lines = []
-    globs, outs, cur, formats = [], [], None, []
+    globs, outs, cur, formats, iface = [], [], None, [], None
     for line in t.splitlines():
         m = re.search(r"interface: '([\w-]+)',\s*version:\s*(\d+)", line)
         if m:
             globs.append("%s v%s" % m.groups())
-            cur = {} if m.group(1) == "wl_output" else None
+            iface = m.group(1)
+            cur = {} if iface == "wl_output" else None
             if cur is not None:
                 outs.append(cur)
             continue
-        formats += re.findall(r"= '(\w{3,4})'", line)
+        if iface == "wl_shm":  # zwp_linux_dmabuf_v1 lists its formats the same way ("0x... = 'NV12'; ...")
+            formats += re.findall(r"= '(\w{3,4})'", line)
         if cur is None:
             continue
         for key, rx in (("name", r"^\s*name: (\S+)"), ("xy", r"x: (-?\d+), y: (-?\d+)"),
@@ -3666,6 +3925,45 @@ def lid_event_words(cap):
     return ", ".join(parts[:8]) + (" (+%d more)" % (len(parts) - 8) if len(parts) > 8 else "") + verdict
 
 
+USB_LINE_RX = re.compile(r"(?i)usb|cdc_acm|ttyACM|ttyUSB")
+
+
+def lid_board_lines(b, a, km):
+    """What the sleep did to a board on the host port (U21, U22), from the capture's before and after (b, a) and the
+    kernel's new lines (km). A board that re-enumerated (it lost power, or reset) comes back with a new devnum on its
+    bus, though its tty and its masked by-id name may well be the same; the kernel's USB lines say so too."""
+    usb = [l for l in km if USB_LINE_RX.search(l)]
+    kern = "USB disconnect %s, new USB device %s" % (
+        "YES" if any("USB disconnect" in l for l in usb) else "no",
+        "YES" if any(re.search(r"new [\w-]+ USB device", l) for l in usb) else "no")
+    bt, at = b.get("ttys") or [], a.get("ttys") or []
+    bb, ab = b.get("boards") or {}, a.get("boards") or {}
+    if not a:
+        verdict = "not compared (the capture has no reading after the lid)"
+    elif not bt:
+        verdict = "no board to watch (no serial port before the lid)"
+    else:
+        parts = []
+        for t in bt:
+            x, y = bb.get(t), ab.get(t)
+            if t not in at:
+                parts.append("%s WENT AWAY" % t)
+            elif not x or not y:
+                parts.append("%s: its USB device couldn't be read (the kernel's lines below tell)" % t)
+            elif (x.get("usb"), x.get("devnum")) != (y.get("usb"), y.get("devnum")):
+                parts.append("%s RE-ENUMERATED in the sleep (USB %s devnum %s -> %s %s: it lost power or reset)" % (
+                    t, x.get("usb"), x.get("devnum"), y.get("usb"), y.get("devnum")))
+            else:
+                parts.append("%s stayed attached (USB %s %s, the same devnum %s)" % (
+                    t, x.get("usb"), x.get("id"), x.get("devnum")))
+        parts += ["new port %s" % t for t in at if t not in bt]
+        verdict = "; ".join(parts)
+    return ["C38 U21 U22 the board through the sleep: %s; by-id before %s, after %s" % (
+                verdict, " ".join(b.get("by_id") or {}) or "none",
+                (" ".join(a.get("by_id") or {}) or "none") if a else "not read"),
+            "C38 U22 the kernel's USB lines: %s%s" % (kern, "; " + " | ".join(l[:80] for l in usb[:3]) if usb else "")]
+
+
 def hands_lid(h):
     h.start(LID_START.replace("CAPTURE_SOURCE", repr(rl.hands_source(LID_CAPTURE))))
     st = h.state()
@@ -3674,8 +3972,9 @@ def hands_lid(h):
     need_probe(h, st, PROBE_NEED["lid"])
     if not st.get("pwrkey"):
         h.tell("No rk805 pwrkey input device: the capture keeps the kernel log and the clocks only.")
-    h.say("C38 before: by-id %s; %s" % (" ".join(st.get("by_id") or {}) or
-                                       "none (a board on OTG is optional: its antenna on first)", dmenu_words(st)))
+    h.say("C38 before: serial ports %s; by-id %s; %s" % (
+        " ".join(st.get("ttys") or []) or "none (a board on OTG is optional: its antenna on first)",
+        " ".join(st.get("by_id") or {}) or "none", dmenu_words(st)))
     h.go("Press Enter here to start the capture: it runs on the DS+ by itself for up to 60 s.")
     beats, started, dropped, ended = [], None, None, False
     while True:
@@ -3726,17 +4025,17 @@ def hands_lid(h):
           "suspend_stats success %s" % ("YES" if cap.get("suspend_entry") else "no", cap.get("slept_s"),
                                         b.get("wakeup_count"), a.get("wakeup_count"), ss))
     h.say("C38 ssh: %s" % link)
-    bi, ai = " ".join(b.get("by_id") or {}) or "none", " ".join(a.get("by_id") or {}) or "none"
-    h.say("C38 U21 U22 by-id before %s, after %s: %s" % (bi, ai if a else "not read", "not compared" if not a else
-                                                         "the same" if bi == ai else "CHANGED"))
+    km = cap.get("dmesg_new") or []
+    for line in lid_board_lines(b, a, km):
+        h.say(line)
     p = r.get("probe") or {}
     # Its own stop line tells the lid from its time limit: "the time limit (900 s) passed" isn't the lid's doing.
     h.say("C38 C16 the probe after: %s; its signals: %s" % (
         probe_now(p), ", ".join((p.get("signals") or [])[-3:]) or "none"))
-    km = cap.get("dmesg_new") or []
-    pm = [l for l in km if re.search(r"PM:|suspend|resume|usb|USB|wake", l)]
+    # Sleep's own lines, the USB ones apart (above): a Rockchip suspend opens with PM lines.
+    pm = [l for l in km if re.search(r"PM:|suspend|resume|wake", l) and not USB_LINE_RX.search(l)]
     h.say("C38 kernel: %d new lines (Wi-Fi ones dropped); %s" % (cap.get("dmesg_count", 0), " | ".join(
-        l[:80] for l in pm[:3]) or "none about sleep or USB"))
+        l[:80] for l in pm[:3]) or "none about sleep"))
     for line in km:
         h.log("kernel: " + line)
     if cap.get("stopped"):
@@ -3757,7 +4056,8 @@ STEPS = collections.OrderedDict([
         "reads": "the touch panel's ranges (EVIOCGABS) and 15 s of its events, read-only",
         "writes": "/sys/class/anbernic_misc/tpctrl: saved, set to 0 (touch on) for the 15 s, put back whatever "
                   "happens and read back; and the saved value in /tmp/meshflash-ds0/touch-tpctrl.txt, in case the "
-                  "link drops",
+                  "link drops (removed once the put-back reads back right; if an earlier run left one that tpctrl "
+                  "doesn't match, nothing is written and it says how to put it back)",
         "you": "with the stylus, tap the bottom panel's top-left corner, then its bottom-right corner, and say "
                "whether a tap opened or changed anything (the menu's lower-screen helper may be drawn there)"}),
     ("signals", {
@@ -3766,17 +4066,18 @@ STEPS = collections.OrderedDict([
         "writes": "nothing",
         "you": "press Menu, then Return, then Menu+Start, with Enter here after each; if the probe ends, start it "
                "again from Apps. Optionally, leave the DS+ idle past Auto Lock's shortest time (set before the probe "
-               "started). Never Power"}),
+               "started), then type y. Never Power"}),
     ("lid", {
         "fn": hands_lid, "ids": "C20 C38 (I6, I19, U21, U22)", "time": "2 to 3 minutes (90 s more if the Wi-Fi "
                                                                        "must come back after a sleep)",
         "reads": "rk805 pwrkey's events, the kernel log's new lines (dmesg, never cleared; Wi-Fi lines dropped), "
-                 "/sys/power/wakeup_count and suspend_stats, the clocks, /dev/serial/by-id (serials masked), before "
-                 "and after",
+                 "/sys/power/wakeup_count and suspend_stats, the clocks, /dev/serial/by-id (serials masked), the "
+                 "serial ports and each one's USB device number (devnum), before and after",
         "writes": "/tmp/meshflash-ds0/lid-capture.py (the capture, which runs by itself on the DS+ for up to 60 s, "
                   "so it finishes even if the link drops), lid.out (its messages) and lid.json (what it saw)",
         "you": "close the lid for about 5 s, then open it. A board on the OTG port is optional (never opened; its "
-               "antenna on first): it shows whether the board re-enumerates"}),
+               "antenna on first): it shows whether the board re-enumerates (by its USB device number and the "
+               "kernel's USB lines)"}),
     ("board", {
         "fn": hands_board, "ids": "C31 C32 C33 C34 (U1, U2, U3, U4, U8, U15)", "time": "3 to 5 minutes",
         "reads": "the serial ports' names in /dev (never opened), /sys/bus/usb/devices (VID:PID, speed, driver, the "

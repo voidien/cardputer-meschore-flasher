@@ -17,9 +17,10 @@
 #   make device-logs      screen.log, config.json, drafts.json and keyrate.txt from the device
 #   make device-tools     copies keyrate.py to ~/meshflash-check/ on the device, for the CLI app
 # DS-0, the RG DS Plus's device check (docs/rgds-ds0.md, scripts/device/check_rgds.py): RGDS=root@<the DS+'s
-# address>, no default. Each reaches the DS+ as root with ssh in BatchMode, prints a summary to paste and keeps its
-# output under dist/rgds-ds0/. make test runs none of them, nor their tests (make test-rgds does).
-#   make device-check-rgds   read-only facts from the DS+, to paste first
+# address>, no default. Each reaches the DS+ as root with ssh in BatchMode, prints a summary and keeps it, with its
+# log, under dist/rgds-ds0/, where the T14 session reads it (nothing to paste). make test runs none of them, nor
+# their tests (make test-rgds does).
+#   make device-check-rgds   read-only facts from the DS+, run first by the T14 session itself
 #   make device-probe-rgds   the Apps probe: ACTION=install (the default), remove, hold or release (writes: your go)
 #   make device-hands-rgds   STEP=<step>: a step with you at the DS+, run in your own terminal
 #   make test-rgds           the DS+ scripts' own tests (a fake DS+ in a temp folder: no ssh, no network)

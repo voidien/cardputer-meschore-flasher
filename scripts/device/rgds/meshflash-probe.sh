@@ -13,7 +13,8 @@
 # While /tmp/meshflash-ds0/hold exists (make device-probe-rgds ACTION=hold) it then keeps running (C16): its pid in
 # /tmp/meshflash-ds0/probe.pid, each TERM, HUP and INT it gets logged with the time to
 # /tmp/meshflash-ds0/probe-signals.txt and to its output file, until the flag is gone or 15 minutes have passed;
-# then it removes its pid file and ends, and the menu comes back.
+# then it removes its pid file and ends, and the menu comes back. It holds only if each of those two files is a plain
+# file or not there yet (never a link or a FIFO).
 #
 # It writes nothing else, draws nothing and changes no setting. Its output file is written only if it is absent or
 # carries the line above as its first line, so a file that isn't the probe's is never overwritten, and only when
@@ -23,8 +24,11 @@
 # (it needs /dev/fd).
 #
 # How the menu runs it is unknown (L3). Run with sh rather than through its #! line, it does only what plain sh
-# can before the bash-only code below: it writes the mark, a "shell" section saying so, and "end", then ends.
-# Sourced by bash, it writes the same and returns, so the launcher's own shell goes on.
+# can before the bash-only code below: it writes the mark, a "shell" section saying so (with its own argv, from
+# /proc/$$/cmdline, its first 120 characters), and "end", then ends. Sourced, by bash or by sh, it writes the same and
+# returns rather than exits, so the launcher's own shell goes on; sourced by sh, $0 is the launcher's, so it writes
+# nothing unless the launcher's name points into Apps. Read by bash on stdin or from -c (no file of its own), it writes
+# only its shell line, and only if the working folder is Apps.
 #
 # MESHFLASH_PROBE_ROOT is for scripts/device/test_rgds.py alone: a fake DS+ tree that /proc (all but the probe's own
 # entry and its parents'), /sys, /tmp and nmcli's answers are read from, as the check's --root and --fake do.
@@ -48,11 +52,24 @@ ours() {  # 0 if $out may be written: not a link, and absent or carrying the mar
     [ "$first" = "$MARK" ]
 }
 if [ -z "$BASH_VERSION" ]; then
+    # Each ending is a return first: sourced by sh, an exit would end the launcher's own shell, and run, a top-level
+    # return ends the script (ash, dash) or fails, and the exit after it runs.
     case "$0" in */*) here="${0%/*}" ;; *) here=. ;; esac
-    [ "$here" -ef "$APPS" ] || exit 5
-    ours || exit 3
-    { echo "$MARK"; echo "@@ shell"; echo "not bash: run by sh, \$0=$0"; echo "@@ end"; } > "$out"
-    exit 0
+    [ "$here" -ef "$APPS" ] || { return 5 2>/dev/null || exit 5; }
+    ours || { return 3 2>/dev/null || exit 3; }
+    argv=$(tr '\0' ' ' < "/proc/$$/cmdline" 2>/dev/null | cut -c1-120)
+    { echo "$MARK"; echo "@@ shell"; echo "not bash: run by sh, \$0=$0, argv ${argv% }"; echo "@@ end"; } > "$out"
+    return 0 2>/dev/null || exit 0
+fi
+if [ -z "${BASH_SOURCE[0]}" ]; then
+    # Read on stdin or from -c: there is no file to stand beside, so the working folder must be Apps. Its line is
+    # all it writes (the full run would need its own path); return-or-exit as in the sh branch.
+    [ . -ef "$APPS" ] || { return 5 2>/dev/null || exit 5; }
+    ours || { return 3 2>/dev/null || exit 3; }
+    argv=$(tr '\0' ' ' < "/proc/$$/cmdline" 2>/dev/null | cut -c1-120)
+    { echo "$MARK"; echo "@@ shell"; echo "not a file: bash $BASH_VERSION read it (stdin or -c), \$0=$0, argv ${argv% }"
+      echo "@@ end"; } > "$out"
+    return 0 2>/dev/null || exit 0
 fi
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then
     here="${BASH_SOURCE[0]%/*}"
@@ -226,6 +243,8 @@ sec end
 # Without the hold flag, that's all: the menu comes back.
 [ -e "$HOLD" ] || exit 0
 [ -d "$WORK" ] && [ ! -L "$WORK" ] && [ ! -L "$PIDF" ] && [ ! -L "$SIGS" ] || exit 0
+# Each of the two it writes is a plain file or not there yet: a FIFO would block its write before the limit counts.
+{ [ ! -e "$PIDF" ] || [ -f "$PIDF" ]; } && { [ ! -e "$SIGS" ] || [ -f "$SIGS" ]; } || exit 0
 
 now() { echo "${EPOCHSECONDS:-$(date +%s)}"; }
 got() {
