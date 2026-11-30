@@ -318,7 +318,7 @@ package's `doc.go` and `docs/meshcore-flashing.md`. Add a line under SPEC's "Cha
   `internal/esp`, `internal/nodecli` and `internal/nrfdfu`, and `internal/usbid`'s table and scan checks, all gated on
   `MESHFLASH_SAMPLES`. `make test` passes without them.
 
-## 10. The RG DS Plus port (29 Nov 2026; DS-0's tools ready 30 Nov)
+## 10. The RG DS Plus port (29 Nov 2026; DS-0 done 30 Nov)
 
 The owner reports that Phase 3 passed in your session and the Cardputer flashes real boards. If the records of
 `docs/phase3.md` steps 8 and 9 aren't pushed, push them first: the branch's last record is step 7 (c3f9966). README's
@@ -334,45 +334,51 @@ Read:
 - `SPEC.md` §11, the table "The RG DS Plus port's questions", whose last row, "DS-0's tools", holds the owner's
   answers on the device check (29 and 30 Nov);
 - §12, the phases DS-0 to DS-3;
-- `docs/rgdsplus-research.md`: every fact with its source and label; section 7 is the device check, section 8 the
-  choices;
+- `docs/rgdsplus-research.md`: every fact with its source and label; section 7 is the device check, now with each
+  check's answer ("DS-0, 30 Nov 2026"), section 8 the choices;
 - `docs/rgds-ds0.md`: DS-0's runbook, step by step, with who does what.
 
-**DS-0's tools are built, reviewed twice and committed** (`scripts/device/check_rgds.py`, `rgdslib.py`,
-`test_rgds.py`, `rgds/meshflash-probe.sh`; `make test-rgds` runs their tests, on a fake DS+, with no ssh). They have
-never run against the real DS+ or over real ssh: expect first-run problems, read a failure's whole message, and fix a
-script as a commit like any other. `python3 scripts/device/check_rgds.py check --local` is a smoke test on the T14
-itself (it reads, refuses nothing, and says it isn't a DS+).
+**DS-0 is done (30 Nov 2026).** Every step of `docs/rgds-ds0.md` ran on the owner's DS+ (the read-only check four
+times, a fifth finding it asleep, the probe installed, held, released and removed, all nine hands-on steps). Section 7
+of the research has each answer, the facts it settles are relabelled, and the four choices that waited for it are
+answered (SPEC §11's table: 8.5.2, 8.5.3, 8.5.4, 8.7.2). Nothing of DS-0 is left on the DS+ but `/tmp/meshflash-ds0`,
+which goes at its next restart (`/tmp` is a tmpfs). The tools' first real run found six things, each fixed and tested:
+an sshd_config comment read as a setting; the menu is `muos2.bin`, not `dmenu.bin` (`rgdslib.MENU_BINS`); the stick's
+summary named the first axis to move; Weston's output names came out as "?"; a commented-out `WESTON_OUTPUT_FLOW` line
+counted; and C1 now reads `board.ini` (C3, the desk check of cbepx-me's toolkit).
 
-The owner's answers that shape the tools (SPEC §11's row):
-- the probe holds the menu away 15 minutes at most; its output file sits beside it on the TF1 card;
-- `WESTON_OUTPUT_FLOW`'s value is shown;
-- the DS+'s address is printed as the owner gives it, so the commands the words give can be pasted; any other address
-  the DS+ sends back is masked. **Never write the address in a committed file**: the research doc gets
-  `root@<address>`;
-- the touch step takes three taps (top-left, top-right, bottom-right);
-- Power is never pressed while the DS+ is awake; a short press is the last resort when it is asleep and the lid
-  didn't wake it (the tools' wake words, `rgdslib.WAKE`, give the lid, then a minute for the Wi-Fi, then Power);
-- the Auto Lock round asks the time Auto Lock is set to, and an idle shorter than that is "not measured";
-- the probe writes nothing more than its output file, its pid file and its signals log.
+What DS-0 found that shapes DS-1 (the research's facts give the detail):
+- no `/dev/fb0`; Weston 14.0.2 holds `card0` alone, `/var/run/wayland-0`, outputs DSI-1 at 0,0 and DSI-2 at 1024,0,
+  `wl_output` v3 (names only from `xdg_output`), `xdg_wm_base` v5, `wl_shm` with XR24 and AR24 (C8, C9);
+- **which connector is the top panel is still open** (D6): read it on the device (which DSI controller each
+  connector hangs on, read-only) or at DS-3's first drawing, with the owner watching;
+- an Apps program runs as root through its `#!` line, with `HOME=/`, its output to `/dev/null`, `XDG_RUNTIME_DIR`
+  and `WAYLAND_DISPLAY` already set; the menu (`muos2.bin`) has exited and only Weston has input devices open
+  (C15); `launch.sh` writes `tpctrl=1` as an app starts (I14);
+- the gamepad is as I2 (X 307, Y 306: the owner pressed them the other way round in the buttons step, and corrected
+  it), L3 313, Menu 312 with 354, Return 158 on `adc-keys`; the stick is ABS_Z across and ABS_RX up and down, and a
+  push up or down swings ABS_Z too (I8); the lid is 110 and 111 on `rk805 pwrkey`;
+- touch: protocol B, 0..1024 by 0..768, unrotated (I12);
+- **the lid doesn't sleep the DS+ while an Apps program runs** (C20): 8.5.1's "Keep the lid open" was chosen when
+  the lid was thought to; worth showing the owner in DS-1, not re-asking unprompted. A deep sleep at the menu
+  re-enumerates a board on the host port (C39); what started that one is unknown;
+- Swap Screens changed none of the switches at the menu (C12), so how meshflash follows it (8.1.4) is DS-1's to work
+  out;
+- the board goes in the port marked OTG (OHCI, full speed); cdc_acm, cp210x, ftdi_sio, pl2303 built in, no CH341;
+- `board.ini` reads `RGdsplus`: with the two 1024×768 DSI connectors, how meshflash tells a DS+ (U24).
 
-Your next job is DS-0, in the runbook's order:
-1. **The owner, step 0:** `ssh-copy-id root@<address>` (the stock root password is `root`, theirs to type), then
-   `passwd` there (recommended). They tell you the address.
-2. **You, step 1:** `make device-check-rgds RGDS=root@<address>`. It is read-only, so you run it yourself. Read
-   `dist/rgds-ds0/check-*.log`.
-3. **On the owner's go, step 2:** `make device-probe-rgds RGDS=root@<address>` (install). The owner starts it from
-   Apps; you run the check again.
-4. **Step 3, with the owner at the DS+:** the `make device-hands-rgds STEP=...` steps, which the owner runs in their
-   own terminal, because they prompt live. You read what each saves under `dist/rgds-ds0/`. 3a, with the probe
-   holding: `ACTION=hold` (their go), then `buttons`, `touch`, `signals` and `lid`, then `ACTION=release` (their go).
-   3b, at the menu: `board`, `charger`, `settings`, `battery` and `weston` (the one step that connects to Weston, with
-   the owner watching both screens).
-5. **Step 4, on the owner's go:** `ACTION=remove`.
-6. **Step 5, you:** record each check's answer in `docs/rgdsplus-research.md` (the facts' labels changed, the source
-   "DS-0, <date>"), and commit. Ask the four choices that wait for it (research 8.5.2, 8.5.3, 8.5.4 and 8.7.2) with
-   AskUserQuestion, report, and stop before DS-1.
+Not run, each optional: C23 (Buttons Custom), the touch step with Swap Screens on, C30's cold boot.
+
+Still open from Phase 3: the records of `docs/phase3.md` steps 8 and 9 are on no branch and not on the T14, and
+README's status line still says Phase 3 hasn't run on the Zero. The owner says nothing is broken (the Cardputer
+flashes real boards); only the written notes are missing. `make device-logs` (read-only, the Claude session's to
+run, with the Cardputer on) copies back `screen.log` and `keyrate.txt`, from which most of them can be rebuilt; the
+peak memory needs another flash and `make device-mem`, with the owner.
+
+Your next job is DS-1 (SPEC §12), once the owner says to start it: the backends against fakes, with this spec made
+to say what differs on the DS+. Ask before any choice the owner would see.
 
 Hard rules for the DS+ are in `CLAUDE.md`: never draw on a panel or connect to Weston unless the owner is watching;
 never write `/sys/class/anbernic_misc` or a backlight except in a step the runbook names, putting it back; anything that
-changes the DS+'s system (passwords, SSH keys, `/etc`, the menu's files) is the owner's.
+changes the DS+'s system (passwords, SSH keys, `/etc`, the menu's files) is the owner's. Never write the DS+'s
+address in a committed file: the docs say `root@<address>`.
