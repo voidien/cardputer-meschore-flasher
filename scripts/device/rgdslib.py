@@ -2,8 +2,11 @@
 DS+ wording of ssh failures, the probe's names and file format, and the output folder dist/rgds-ds0/.
 
 The DS+ is reached as root@<address> (its stock sshd, docs/rgdsplus-research.md L21), with devicelib's ssh options:
-BatchMode=yes, so never a password prompt. The address is never printed or saved (an IP address is private): the
-words say "the DS+" and "root@<address>". Every program sent to the DS+ is built by device_source(body):
+BatchMode=yes, so never a password prompt. The address the owner gives is printed and saved here as they gave it
+("these are all local", SPEC 11): show(text, host) is what every line the owner reads or this PC saves goes through,
+scrubbed of every other address, with each root@<address> in a command filled in (fill), so the commands the words
+give can be pasted as they are. The device side never knows the address. Every program sent to the DS+ is built by
+device_source(body):
 devicelib.DEVICE_HELPERS (emit) + DEVICE_LIB (below) + the body. Standard library only; the PC side runs on Python
 3.9 or newer, the device side on the DS+'s Python 3.11 and on 3.9 (for --local on a PC).
 
@@ -1017,7 +1020,7 @@ class Session:
                 pass
 
     def failure(self):
-        """Why it ended without a result, in plain words (the address never shows)."""
+        """Why it ended without a result, in plain words (show(): the DS+'s address as given)."""
         code = self.p.returncode
         err = dl.quiet(b"".join(self.err).decode("utf-8", "replace"))
         words = why_ssh_failed(self.host, code, err) if self.host is not None else ""
@@ -1025,7 +1028,7 @@ class Session:
             words = NO_PYTHON
         if not words:
             words = "the DS+ program ended without a result (exit %s): %s" % (code, err[-1500:] or "no message")
-        return scrub(mask_host(words, self.host))
+        return show(words, self.host)
 
 
 def out_dir(out=None):
@@ -1043,21 +1046,48 @@ WAKE = ("open the lid; if it is open already, close it for a moment and open it 
         "gamepad button may not wake it)")
 
 
-def mask_host(text, host):
-    """text with the host the owner gave (root@<name>, or an ssh alias) as root@<address>, and the bare name after
-    the @ as <address>: ssh's own words name the bare host ("Could not resolve hostname anbernic.local"). Only whole
-    names are masked, so a short alias can't break other words, and HOST_HELP's own example stays as it is."""
-    if not host or not text:
+def fill(text, host):
+    """text with each root@<address> filled in with the DS+ as the owner gave it (an ssh alias stands for the whole),
+    and a bare <address> with the name after the @, so the commands the words give can be pasted (the owner's answer:
+    the address may be printed, SPEC 11). HOST_HELP, which says how to give it, keeps its placeholder; with no host
+    (the tests' fake DS+, --local) nothing changes."""
+    if not host or not isinstance(text, str):
         return text
-    names = ((host, "root@<address>"), (host.rsplit("@", 1)[-1], "<address>")) if "@" in host else \
-        ((host, "<address>"),)  # an ssh alias: ssh names it bare
+    bare = host.rsplit("@", 1)[-1] if "@" in host else None
     parts = text.split(HOST_HELP)
     for i, p in enumerate(parts):
-        for name, put in names:
-            if name:
-                p = re.sub(r"(?<![\w.-])%s(?![\w-])" % re.escape(name), put, p)
-        parts[i] = p
+        p = p.replace("root@<address>", host)
+        parts[i] = p.replace("<address>", bare) if bare else p
     return HOST_HELP.join(parts)
+
+
+def show(text, host):
+    """What the owner reads, and what this PC saves: scrub()bed, but with the DS+'s own address as the owner gave it
+    left as it is (ssh's words name it: "connect to host <it> port 22"), whole or as the bare name after the @, and the
+    commands filled in (fill). Only whole names are kept, so a short alias can't shield part of another word."""
+    if not isinstance(text, str):
+        return text
+    if not host:
+        return scrub(text)
+    names = sorted({host, host.rsplit("@", 1)[-1]} - {""}, key=len, reverse=True)
+    # ssh writes a host name in lower case, so the name is found in any case; what is kept is the text's own.
+    rx = re.compile(r"(?<![\w.-])(%s)(?![\w-])" % "|".join(re.escape(n) for n in names), re.I)
+    pieces = rx.split(text)  # odd places: the address itself
+    return fill("".join(p if i % 2 else scrub(p) for i, p in enumerate(pieces)), host)
+
+
+class Report(dl.Report):
+    """devicelib's Report, each line going through show(): scrubbed, with the DS+'s address as given."""
+
+    def __init__(self, log_path, host=None):
+        super().__init__(log_path)
+        self.host = host
+
+    def say(self, line=""):
+        super().say(show(line, self.host))
+
+    def log(self, line=""):
+        super().log(show(line, self.host))
 
 
 def need_host(host):
@@ -1080,12 +1110,15 @@ KEY_LOGIN = ("These scripts use BatchMode=yes, which never asks for a password, 
 
 
 def why_ssh_failed(host, code, stderr):
-    """ssh's failure in plain words for the DS+, with what to do, or "" when ssh itself worked. host is never put
-    in the words (an address is private), and what ssh said is scrubbed of addresses and of the host, whole or as
-    the bare name ssh uses (mask_host)."""
+    """ssh's failure in plain words for the DS+, with what to do, or "" when ssh itself worked: what ssh said, and the
+    commands, through show() (the DS+'s address as the owner gave it, every other one masked)."""
     if code != 255:
         return ""
-    e = scrub(mask_host(dl.quiet(stderr), host))
+    return show(_why_ssh_failed(dl.quiet(stderr), host), host)
+
+
+def _why_ssh_failed(stderr, host):
+    e = show(stderr, host)
     low = e.lower()
     said = " ssh said: %s" % e if e else ""
     if e == "ssh: this PC has no ssh command":  # devicelib.ssh's own words
@@ -1121,12 +1154,12 @@ def why_ssh_failed(host, code, stderr):
 
 def run_device(host, source, args=(), timeout=200):
     """Runs a device program on the DS+ over one ssh and returns its result, or raises devicelib.Failed in plain
-    words (scrubbed: the address never shows)."""
+    words (show(): scrubbed, the DS+'s address as given)."""
     try:
         return dl.run_device_python(host, source, args, timeout, why=why_ssh_failed, no_python=NO_PYTHON,
                                     flags=PY_FLAGS)
     except dl.Failed as e:
-        raise dl.Failed(scrub(mask_host(str(e), host)))
+        raise dl.Failed(show(str(e), host))
 
 
 def run_local(source, args=(), timeout=200, env=None):

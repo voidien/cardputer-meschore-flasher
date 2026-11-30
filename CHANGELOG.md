@@ -47,4 +47,5 @@
   the menu's Apps (and takes it away again) to see what an app started there sees; `make device-hands-rgds STEP=...`
   runs the steps that need you at the DS+ (buttons, touch, signals, the lid, a board, the charger, the menu's settings,
   the battery, Weston), in your own terminal. Nothing of meshflash goes on the DS+ yet, nothing draws on its screens,
-  and every program refuses to run on anything that isn't an RG DS Plus.
+  and every program refuses to run on anything that isn't an RG DS Plus. The DS+'s address you give is shown as you
+  gave it, so each command the tools suggest can be pasted as it is; any other address they read is masked.

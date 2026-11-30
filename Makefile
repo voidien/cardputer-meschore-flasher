@@ -115,7 +115,7 @@ device-tools:
 
 # DS-0 (docs/rgds-ds0.md): thin calls of scripts/device/check_rgds.py, whose docstring says what each reads and
 # writes on the DS+. RGDS is quoted so an empty one reaches the script, which refuses it with how to set it. The @
-# keeps make from echoing the command line, which holds the DS+'s address (never printed: the summaries get pasted).
+# keeps make from echoing the command line, so the script's own words come first.
 device-check-rgds:
 	@$(PYTHON) scripts/device/check_rgds.py check --host "$(RGDS)"
 

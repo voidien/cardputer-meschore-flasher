@@ -459,11 +459,11 @@ def run_device(root, local=False, no_net=False):
     return rl.run_local(cr.SOURCE, cr.device_args(a, root=root, fake=True), timeout=TIMEOUT, env=dict(ENV))
 
 
-def report(r, out):
+def report(r, out, host=None):
     pc = {"stamp": "test", "python": "3", "local": bool(r.get("local")), "t0": time.time() - 1, "t1": time.time()}
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        code = cr.report(r, pc, out)
+        code = cr.report(r, pc, out, host=host)
     return code, buf.getvalue()
 
 
@@ -825,19 +825,21 @@ class Probe(unittest.TestCase):
 
 class SSHWords(unittest.TestCase):
     def test_key_login(self):
+        # The DS+'s address as the owner gave it, so the command can be pasted (their answer).
         w = rl.why_ssh_failed("root@192.168.1.50", 255, "root@192.168.1.50: Permission denied (publickey,password).")
-        self.assertIn("ssh-copy-id root@<address>", w)
+        self.assertIn("ssh-copy-id root@192.168.1.50`", w)
+        self.assertIn("ssh said: root@192.168.1.50: Permission denied", w)
         self.assertIn("root password, root: yours to type", w)
         self.assertIn("`passwd`", w)
-        self.assertNotIn("192.168.1.50", w)
+        self.assertNotIn("<address>", w)
 
     def test_others(self):
         w = rl.why_ssh_failed("root@10.1.2.3", 255, "ssh: connect to host 10.1.2.3 port 22: Connection timed out")
         self.assertIn("lid", w)
-        self.assertNotIn("10.1.2.3", w)
+        self.assertIn("ssh said: ssh: connect to host 10.1.2.3 port 22", w)
         self.assertIn("no ssh server",
                       rl.why_ssh_failed("root@h", 255, "ssh: connect to host h port 22: Connection refused"))
-        self.assertIn("ssh-keygen -R <address>", rl.why_ssh_failed(
+        self.assertIn("ssh-keygen -R h`", rl.why_ssh_failed(
             "root@h", 255, "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! ... identification has changed"))
         self.assertEqual(rl.why_ssh_failed("root@h", 1, "whatever"), "")
 
@@ -874,7 +876,7 @@ class CLI(unittest.TestCase):
                 code, out, err = self.run_main(["hands", step, "--host", "root@ds"])
             self.assertEqual(code, 2, step)
             self.assertIn("runs only in a terminal", err)
-            self.assertIn("make device-hands-rgds STEP=%s RGDS=root@<address>" % step, err)
+            self.assertIn("make device-hands-rgds STEP=%s RGDS=root@ds." % step, err)
 
     def test_steps_named_once(self):
         self.assertEqual(list(cr.HANDS), list(cr.STEPS))
@@ -1164,7 +1166,9 @@ class ProbeActions(Base):
             log = f.read()
         self.assertIn("'BatchMode=yes'", log)
         self.assertIn("'root@fake-ds'", log)
-        self.assertNotIn("fake-ds", said)
+        # The owner's answer: the DS+'s address is printed as given, so the next command can be pasted.
+        self.assertIn("make device-probe-rgds ACTION=hold RGDS=root@fake-ds first", said)
+        self.assertNotIn("<address>", said)
         self.assertTrue(any(n.startswith("probe-install-") for n in os.listdir(self.out)))
         code, said = self.probe("install")
         self.assertEqual(code, 0, said)
@@ -1180,9 +1184,9 @@ class ProbeActions(Base):
             self.assertIn("REFUSED, nothing changed on the DS+: %s is there and doesn't carry the probe's mark "
                           "line" % path, said)
             # What it holds, and the owner's own way to look at it and delete it.
-            self.assertIn("%s: %d bytes, first line %r. See it: ssh root@<address> cat %s." % (
+            self.assertIn("%s: %d bytes, first line %r. See it: ssh root@fake-ds cat %s." % (
                 path, len(data), data.split("\n")[0], path), said)
-            self.assertIn("delete it yourself (your call): ssh root@<address> rm %s" % path, said)
+            self.assertIn("delete it yourself (your call): ssh root@fake-ds rm %s" % path, said)
             self.assertEqual(snapshot(self.root), before)
             os.remove(self.root + path)
         # A file of that name from an older tool is no business of this one: never written, never removed.
@@ -1230,7 +1234,7 @@ class ProbeActions(Base):
         self.assertTrue(os.path.isfile(self.root + rl.HOLD))
         # Not installed: the install first, and no word of starting what Apps doesn't list yet.
         self.assertNotIn("Now on the DS+", said)
-        self.assertIn("The probe isn't installed yet: make device-probe-rgds ACTION=install RGDS=root@<address> "
+        self.assertIn("The probe isn't installed yet: make device-probe-rgds ACTION=install RGDS=root@fake-ds "
                       "first, then start it from Apps", said)
         self.assertEqual(changed(before, snapshot(self.root)), ["tmp/meshflash-ds0", "tmp/meshflash-ds0/hold"])
         code, said = self.probe("release")
@@ -1566,7 +1570,8 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 
 class MakeAndFlags(unittest.TestCase):
     @unittest.skipUnless(shutil.which("make"), "no make here")
-    def test_make_never_echoes_the_address(self):
+    def test_make_doesnt_echo_its_command(self):
+        # The script's own words come first (the address itself may be printed: the owner's answer).
         for target, extra in (("device-check-rgds", []), ("device-probe-rgds", ["ACTION=hold"]),
                               ("device-hands-rgds", ["STEP=touch"])):
             p = subprocess.run(["make", "-C", REPO, "--no-print-directory", target, "RGDS=root@192.0.2.10",
@@ -1998,7 +2003,7 @@ class ProbeActionsMore(ProbeActions):
         self.assertEqual(code, 0, said)
         # At hold the folder holds the flag 3a needs: no command to delete it, only where it comes.
         self.assertIn("/tmp is NOT memory here (it is on /, which is ext4), so what DS-0 left there stays after a "
-                      "restart: hold. Step 4 (make device-probe-rgds ACTION=remove RGDS=root@<address>) gives the "
+                      "restart: hold. Step 4 (make device-probe-rgds ACTION=remove RGDS=root@fake-ds) gives the "
                       "command to delete it, once 3a is done.", said)
         self.assertNotIn("rm -r", said)
         self.assertNotIn("rm -r", self.probe("release")[1])
@@ -2008,7 +2013,7 @@ class ProbeActionsMore(ProbeActions):
         code, said = self.probe("remove")
         self.assertIn("The hold flag /tmp/meshflash-ds0/hold is still on", said)
         self.assertIn("/tmp is NOT memory here", said)
-        self.assertIn("To delete it (your call): ssh root@<address> rm -r /tmp/meshflash-ds0 (look first: "
+        self.assertIn("To delete it (your call): ssh root@fake-ds rm -r /tmp/meshflash-ds0 (look first: "
                       "touch-tpctrl.txt holds a tpctrl value the touch step couldn't confirm it put back)", said)
 
     def test_programs_run_with_dash_b(self):
@@ -2032,7 +2037,7 @@ class ProbeActionsMore(ProbeActions):
         code, said = self.probe("hold")
         self.assertEqual(code, 0, said)
         self.assertIn("A file that isn't the probe's is at %s: make device-probe-rgds ACTION=install "
-                      "RGDS=root@<address> refuses and shows it" % rl.PROBE_SCRIPT, said)
+                      "RGDS=root@fake-ds refuses and shows it" % rl.PROBE_SCRIPT, said)
         self.assertNotIn("isn't installed yet", said)
         self.assertNotIn("Now on the DS+", said)
 
@@ -2051,7 +2056,7 @@ class ProbeActionsMore(ProbeActions):
         for action in ("install", "remove"):
             code, said = self.probe(action)
             self.assertEqual(code, 1, said)
-            self.assertIn("Release it first: make device-probe-rgds ACTION=release RGDS=root@<address>, wait for "
+            self.assertIn("Release it first: make device-probe-rgds ACTION=release RGDS=root@fake-ds, wait for "
                           "the menu, then run this again.", said)
         code, said = self.probe("release")  # --fake: no 5 s wait, and the fake process stays
         self.assertIn("set it back in Settings once the menu is back", said)
@@ -2281,11 +2286,8 @@ class ProbeFiles(Base):
         self.assertIn("INT", st["ignored"])
 
 
-class HostMasking(Base):
-    """A DS+ given by name (root@<name>.local): ssh's own words name the bare host, and it never shows."""
-
-    HOST = "root@mydsplus-7f3a.local"
-    ERRS = ("ssh: Could not resolve hostname mydsplus-7f3a.local: Name or service not known",
+# ssh's own words for a DS+ given by name: each names the bare host.
+SSH_ERRS = ("ssh: Could not resolve hostname mydsplus-7f3a.local: Name or service not known",
             "ssh: connect to host mydsplus-7f3a.local port 22: Connection refused",
             "ssh: connect to host mydsplus-7f3a.local port 22: No route to host",
             "ssh: connect to host mydsplus-7f3a.local port 22: Connection timed out",
@@ -2296,18 +2298,34 @@ class HostMasking(Base):
             "\"mydsplus-7f3a.local\"\nHost key for mydsplus-7f3a.local has changed and you have requested strict "
             "checking.")
 
-    def test_ssh_words(self):
+
+class HostShown(Base):
+    """The DS+'s address as the owner gave it (their answer: "these are all local"): printed and saved on the PC,
+    filled into the commands the words give, and never shielding anything else from the scrub."""
+
+    HOST = "root@mydsplus-7f3a.local"
+    ERRS = SSH_ERRS
+
+    def test_ssh_words_keep_it(self):
         for err in self.ERRS:
             w = rl.why_ssh_failed(self.HOST, 255, err)
-            self.assertNotIn("mydsplus-7f3a", w, err)
-            self.assertIn("<address>", w, err)
+            self.assertIn("mydsplus-7f3a.local", w, err)
+            self.assertNotIn("root@<address>", w.replace(rl.HOST_HELP, ""), err)
 
-    def test_whole_names_only(self):
-        self.assertEqual(rl.mask_host("ssh: Could not resolve hostname ds: no; words, rgds-ds0", "ds"),
-                         "ssh: Could not resolve hostname <address>: no; words, rgds-ds0")
-        self.assertEqual(rl.mask_host("root@ds: Permission denied", "root@ds"), "root@<address>: Permission denied")
-        self.assertEqual(rl.mask_host(rl.HOST_HELP, "root@anbernic.local"), rl.HOST_HELP,
-                         "the help's own example stays")
+    def test_fill_and_show(self):
+        self.assertEqual(rl.fill("ssh root@<address> cat x; ssh-keygen -R <address>", "root@10.0.0.9"),
+                         "ssh root@10.0.0.9 cat x; ssh-keygen -R 10.0.0.9")
+        self.assertEqual(rl.fill("RGDS=root@<address>; ssh-keygen -R <address>", "ds"),
+                         "RGDS=ds; ssh-keygen -R <address>", "an alias stands for root@ only")
+        self.assertEqual(rl.fill(rl.HOST_HELP, "root@10.0.0.9"), rl.HOST_HELP, "the help keeps its placeholder")
+        self.assertEqual(rl.fill("x root@<address>", None), "x root@<address>")
+        # Its own address stays; any other is still masked, and a short alias shields nothing inside a word.
+        self.assertEqual(rl.show("host 10.0.0.9 port 22, not 10.0.0.99 nor 10.0.0.8", "root@10.0.0.9"),
+                         "host 10.0.0.9 port 22, not <ip> nor <ip>")
+        self.assertEqual(rl.show("ssh: Could not resolve hostname DS: no; words, rgds-ds0 192.168.1.4", "ds"),
+                         "ssh: Could not resolve hostname DS: no; words, rgds-ds0 <ip>")
+        self.assertEqual(rl.show("token=abc root@<address>", "root@h"), "token=<masked> root@h")
+        self.assertEqual(rl.show("10.0.0.9 root@<address>", None), "<ip> root@<address>")
 
     def test_failures_through_ssh(self):
         bindir = os.path.join(self.tmp.name, "bin")
@@ -2318,20 +2336,33 @@ class HostMasking(Base):
         with mock.patch.dict(os.environ, {"PATH": bindir + os.pathsep + os.environ.get("PATH", "")}):
             with self.assertRaises(dl.Failed) as e:
                 rl.run_device(self.HOST, "pass\n", timeout=10)
-            self.assertNotIn("mydsplus-7f3a", str(e.exception))
+            self.assertIn("ssh said: ssh: Could not resolve hostname mydsplus-7f3a.local", str(e.exception))
             q = queue.Queue()
             s = rl.Session(self.HOST, rl.hands_source(cr.TOUCH), [], q)
             while q.get(timeout=TIMEOUT)[0] != "eof":
                 pass
             s.close(5)
-            self.assertIn("<address>", s.failure())
-            self.assertNotIn("mydsplus-7f3a", s.failure())
+            self.assertIn("mydsplus-7f3a.local", s.failure())
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 code = cr.do_check(argparse.Namespace(local=False, host=self.HOST, no_net=True), out=self.out)
         self.assertEqual(code, 1)
         self.assertIn("This PC can't find that host name", buf.getvalue())
-        self.assertNotIn("mydsplus-7f3a", buf.getvalue() + "\n".join(self.outputs()))
+        self.assertIn("mydsplus-7f3a.local", buf.getvalue())
+        self.assertIn("mydsplus-7f3a.local", "\n".join(self.outputs()))
+
+    def test_the_check_fills_its_commands(self):
+        build_ds_plus(self.root)
+        with open(self.root + rl.PROBE_OUT, "w") as f:
+            f.write("my notes\n")  # not the probe's: the check gives the commands to look at it
+        code, printed = report(run_device(self.root), self.out, host="root@10.0.0.9")
+        self.assertIn("see it: ssh root@10.0.0.9 cat %s" % rl.PROBE_OUT, printed)
+        self.assertNotIn("root@<address>", printed)
+        log = next(os.path.join(self.out, n) for n in os.listdir(self.out) if n.endswith(".log"))
+        with open(log) as f:
+            self.assertIn("ssh root@10.0.0.9 cat", f.read())
+        with open(log[:-4] + ".json") as f:
+            self.assertNotIn("10.0.0.9", f.read(), "the .json is the data: placeholders, no address")
 
 
 class CheckEdgesMore(Base):

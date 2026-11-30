@@ -37,10 +37,11 @@ already mounted), and for what DS-1 needs beside them (an RG DS told from a DS+,
 
 It never opens a tty, an input device, a DRM node or the framebuffer, never connects to Weston, never runs
 weston-info, wayland-info or bright.dge (C9 only looks for the first two), never reads /etc/shadow, /root/.ssh or a
-key, never prints an IP or MAC address, a Wi-Fi network name, a USB serial number, the DS+'s host name (avahi's
-title names it: masked) or the environment beyond the allowlist. The summary (under 60 lines, grouped like section
-7, each line naming the facts it settles) is printed; the summary, the whole result and the raw texts go to
-dist/rgds-ds0/check-<stamp>.log and .json.
+key, never prints an IP or MAC address it read on the DS+, a Wi-Fi network name, a USB serial number, the DS+'s host
+name (avahi's title names it: masked) or the environment beyond the allowlist. The address the owner gives (--host)
+is printed as given, in the commands the words give (rl.show; the owner's answer). The summary (under 60 lines,
+grouped like section 7, each line naming the facts it settles) is printed; the summary, the whole result and the raw
+texts go to dist/rgds-ds0/check-<stamp>.log and .json.
 
 `probe` (writes; the owner's go) is one ssh, the gate first, and writes exactly this and nothing else:
 - install: the probe, scripts/device/rgds/meshflash-probe.sh, as /mnt/mmc/Roms/APPS/meshflash-probe.sh, written in
@@ -1536,8 +1537,10 @@ def shown(path):
     return path if rel.startswith("..") else rel
 
 
-def save(lines, result, pc, out=None, local=False, quiet=False):
-    """Prints the summary and writes the .log (summary, result, raw texts) and .json; returns their paths."""
+def save(lines, result, pc, out=None, local=False, quiet=False, host=None):
+    """Prints the summary and writes the .log (summary, result, raw texts) and .json; returns their paths. The
+    printed lines and the .log go through rl.show (the DS+'s address as given, filled into the commands); the .json
+    is the data, scrubbed, with its placeholders."""
     folder = rl.out_dir(out)
     base = os.path.join(folder, "check-%s%s" % ("local-" if local else "", pc["stamp"]))
     log_path, json_path = base + ".log", base + ".json"
@@ -1549,13 +1552,13 @@ def save(lines, result, pc, out=None, local=False, quiet=False):
             ["--- %s ---\n%s" % (k, raw[k]) for k in sorted(raw)])
     # Scrubbed again on this side: a second net under the device's, for anything that slipped through.
     with open(log_path, "w") as f:
-        f.write(rl.scrub("\n".join(body)) + "\n")
+        f.write(rl.show("\n".join(body), host) + "\n")
     with open(json_path, "w") as f:
         json.dump(rl.scrub_obj({"pc": pc, "device": result}), f, indent=1, sort_keys=True)
         f.write("\n")
     if not quiet:
         for line in lines:
-            print(rl.scrub(line), flush=True)
+            print(rl.show(line, host), flush=True)
     return log_path, json_path
 
 
@@ -1574,29 +1577,30 @@ def device_args(a, root=None, fake=False):
     return args
 
 
-def report(r, pc, out=None, quiet=False):
+def report(r, pc, out=None, quiet=False, host=None):
     """Prints and saves what the device program sent back; returns the exit code (1 when the gate refused)."""
     if r.get("refused"):
-        save([rl.gate_words(r.get("gate") or {})], r, pc, out, quiet=quiet)
+        save([rl.gate_words(r.get("gate") or {})], r, pc, out, quiet=quiet, host=host)
         return 1
-    save(summarize(r, pc), r, pc, out, local=bool(r.get("local")), quiet=quiet)
+    save(summarize(r, pc), r, pc, out, local=bool(r.get("local")), quiet=quiet, host=host)
     return 0
 
 
 def do_check(a, out=None):
     pc = {"stamp": dl.stamp(), "python": sys.version.split()[0], "local": bool(a.local), "t0": time.time()}
+    host = None if a.local else rl.need_host(a.host)
     try:
         if a.local:
             r = rl.run_local(SOURCE, device_args(a))
         else:
-            r = rl.run_device(rl.need_host(a.host), SOURCE, device_args(a))
+            r = rl.run_device(host, SOURCE, device_args(a))
     except dl.Failed as e:
-        rep = dl.Report(os.path.join(rl.out_dir(out), "check-%s.log" % pc["stamp"]))
-        rep.say("FAILED: %s" % rl.scrub(str(e)))
+        rep = rl.Report(os.path.join(rl.out_dir(out), "check-%s.log" % pc["stamp"]), host)
+        rep.say("FAILED: %s" % e)
         rep.save()
         return 1
     pc["t1"] = time.time()
-    return report(r, pc, out)
+    return report(r, pc, out, host=host)
 
 
 # ---- probe install | remove | hold | release ----
@@ -1898,12 +1902,12 @@ def refused_words(r):
 def do_probe(a, out=None):
     host = rl.need_host(a.host)
     data = probe_data()
-    rep = dl.Report(os.path.join(rl.out_dir(out), "probe-%s-%s.txt" % (a.action, dl.stamp())))
+    rep = rl.Report(os.path.join(rl.out_dir(out), "probe-%s-%s.txt" % (a.action, dl.stamp())), host)
     src = rl.device_source("PROBE_DATA = %r\n" % data + PROBE_BODY)
     try:
         r = rl.run_device(host, src, ["--action", a.action], timeout=60)
     except dl.Failed as e:
-        rep.say("FAILED: %s" % rl.scrub(str(e)))
+        rep.say("FAILED: %s" % e)
         rep.save()
         return 1
     if r.get("refused"):
@@ -2622,19 +2626,19 @@ class Hands:
         self.q.put(("key", None))  # the terminal closed (Ctrl+D): the step stops
 
     def say(self, line=""):
-        """A summary line: printed, saved in the .txt and the .log."""
-        line = rl.scrub(line)
+        """A summary line: printed, saved in the .txt and the .log (rl.show: the DS+'s address as given)."""
+        line = rl.show(line, self.host)
         print(line, flush=True)
         self.summary.append(line)
         self.full.append(line)
 
     def tell(self, line=""):
-        """Words for the owner, as they go: printed and in the .log."""
-        print(line, flush=True)
-        self.full.append(rl.scrub(line))
+        """Words for the owner, as they go: printed (the commands filled in) and in the .log."""
+        print(rl.fill(line, self.host), flush=True)
+        self.full.append(rl.show(line, self.host))
 
     def log(self, line):
-        self.full.append(rl.scrub(line))
+        self.full.append(rl.show(line, self.host))
 
     def start(self, body, args=()):
         self.sess = rl.Session(self.host, rl.hands_source(body), list(args) + self.extra, self.q, local=self.local)
@@ -4135,7 +4139,7 @@ def do_hands(a, out=None, h=None):
         h.say(str(e))
         code = e.code
     except dl.Failed as e:
-        h.say("FAILED: %s" % rl.scrub(str(e)))
+        h.say("FAILED: %s" % e)
         code = 1
     except KeyboardInterrupt:
         h.say("STOPPED (Ctrl+C).")
@@ -4176,9 +4180,9 @@ def main(argv=None):
         if a.local and a.host:
             dl.die("check takes --host or --local, not both", 2)
         if not a.local:
-            rl.need_host(a.host)
+            a.host = rl.need_host(a.host)
         return do_check(a)
-    rl.need_host(a.host)
+    a.host = rl.need_host(a.host)
     if a.cmd == "probe":
         return do_probe(a)
     if a.step not in HANDS:
@@ -4186,9 +4190,9 @@ def main(argv=None):
             "hands has no step %r; the steps are" % a.step if a.step else "hands needs a step",
             "; ".join("%s (%s)" % kv for kv in HANDS.items())), 2)
     if not sys.stdin.isatty():
-        dl.die("hands %s needs you at the DS+ and asks you things as it goes, so it runs only in a terminal (its "
-               "input isn't one here): run it yourself, in your own terminal: make device-hands-rgds STEP=%s "
-               "RGDS=root@<address>. Nothing was done." % (a.step, a.step), 2)
+        dl.die(rl.fill("hands %s needs you at the DS+ and asks you things as it goes, so it runs only in a terminal "
+                       "(its input isn't one here): run it yourself, in your own terminal: make device-hands-rgds "
+                       "STEP=%s RGDS=root@<address>. Nothing was done." % (a.step, a.step), a.host), 2)
     return do_hands(a)
 
 

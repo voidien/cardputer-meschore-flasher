@@ -16,8 +16,10 @@ Who does what (the owner's decision, 29 Nov 2026):
 
 Every command runs on the T14 from this repository, as `make <target> RGDS=root@<address>` (the DS+'s address; there
 is no default, and an empty `RGDS`, or an address without `root@`, is refused with how to set it). Each reaches the
-DS+ as root with ssh in BatchMode: a key login, never a password prompt. The address is never printed or saved: the
-words say `root@<address>`, and make doesn't echo the command line that holds it.
+DS+ as root with ssh in BatchMode: a key login, never a password prompt. The address you give is printed and saved
+on the T14 as you gave it (your answer: "these are all local"), so each command the words give (`ssh root@... cat`,
+the tpctrl put-back, the next `make`) can be pasted as it is; every other address in what the DS+ sends back is
+masked. Where this runbook writes `root@<address>`, that is your DS+.
 The scripts are `scripts/device/check_rgds.py` and `scripts/device/rgdslib.py` (Python 3.9+ on the T14, standard
 library only; their docstrings say exactly what each step reads and writes) and the probe
 `scripts/device/rgds/meshflash-probe.sh`. Output goes to `dist/rgds-ds0/` (git-ignored).
@@ -61,7 +63,8 @@ that step (your call; set it back at the end).
 - **Then, recommended:** `ssh root@<address>` and `passwd`, to set a new root password (yours to choose and type):
   until then anyone on the same Wi-Fi can log in to the DS+ as root (research 8.6.5). The key login keeps working.
 - **Touches:** `/root/.ssh/authorized_keys` and, with `passwd`, the root password on the DS+; nothing else.
-- **Tell the session:** the address to use (it goes in `RGDS=` and nowhere else).
+- **Tell the session:** the address to use (it goes in `RGDS=`, and the words on the T14 show it; never in a
+  committed file).
 
 ## 1. The facts, read-only
 
@@ -251,8 +254,9 @@ the T14's, and whether it is synced yet). C40 (holding sleep off) is not run: re
 - **Reads:** `dist/rgds-ds0/check-*.log`, `probe-*.txt` and `hands-*.txt` (and their `.log`s), and, for C3, the
   detection code of cbepx-me's toolkit on GitHub (L9: how it tells the two models apart; a desk check, nothing on the
   DS+).
-- **Writes:** `docs/rgdsplus-research.md`: each check's answer under its C# in section 7, and the label of each fact
-  it settles changed (**[confirmed]** when the DS+ showed it, with "DS-0, <date>" as its source; a fact the DS+
+- **Writes:** `docs/rgdsplus-research.md`: each check's answer under its C# in section 7 (with `root@<address>` for
+  the DS+ wherever the words on the T14 show it: the address never goes in a committed file), and the label of each
+  fact it settles changed (**[confirmed]** when the DS+ showed it, with "DS-0, <date>" as its source; a fact the DS+
   contradicts is corrected and says so). Then it commits that, one concern a commit, and asks the four choices that
   wait for the check (research 8.5.2 from C4, 8.5.3 from C31 to C33, 8.5.4 from C35, 8.7.2 from C29), and stops before
   DS-1.
