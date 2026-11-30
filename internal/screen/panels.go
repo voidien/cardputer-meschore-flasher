@@ -294,14 +294,28 @@ type panels struct {
 	events  chan struct{} // something for run to look at: a tap or the lid
 	taps    []Tap
 	lidShut bool
+	// dark says the panels are dark now (the model's lock, or the lid), as run last drew them: a tap that comes
+	// meanwhile is dropped as it comes, so one made with the lid shut never types once it opens.
+	dark bool
 }
 
 // tap and lid are called from the input goroutines: they hand over and wake the drawing goroutine.
 func (pn *panels) tap(t Tap) {
 	pn.mu.Lock()
+	if pn.dark || pn.lidShut {
+		pn.mu.Unlock()
+		return // a tap on a dark panel does nothing
+	}
 	pn.taps = append(pn.taps, t)
 	pn.mu.Unlock()
 	pn.wake()
+}
+
+// setDark keeps what run drew for tap to see.
+func (pn *panels) setDark(d bool) {
+	pn.mu.Lock()
+	pn.dark = d
+	pn.mu.Unlock()
 }
 
 func (pn *panels) lid(closed bool) {
@@ -342,6 +356,7 @@ func (pn *panels) run(frames <-chan frame) {
 		if last.dark || shut {
 			if !dark {
 				dark = true
+				pn.setDark(true)
 				pn.blank()
 				pn.lightsOff()
 			}
@@ -353,6 +368,7 @@ func (pn *panels) run(frames <-chan frame) {
 		}
 		if dark {
 			dark = false
+			pn.setDark(false)
 			pn.lightsOn()
 		}
 	}

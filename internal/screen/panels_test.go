@@ -228,6 +228,9 @@ func TestRunPanels(t *testing.T) {
 			r.lights[0].isOff() && r.lights[1].isOff()
 	})
 	r.tapAt(2, 4)
+	// A second write returns only once the touch reader has read again, so the tap has been handled (dropped)
+	// before the lid opens.
+	r.send(r.touch, syn())
 	r.send(r.power, Event{Type: evKey, Code: keyLidOpened, Value: 1}, syn())
 	r.until("the pictures back", func() bool {
 		return r.shows("DSI-1", picture(t, TopScale, topView("got: enter u q"))) &&
