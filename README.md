@@ -110,6 +110,12 @@ make device-hands-rgds RGDS=root@<address> STEP=buttons   # a step with you at t
 make test-rgds                                            # the scripts' own tests (a fake DS+, no network)
 ```
 
+DS-1 is built against fakes: on an RG DS Plus, `meshflash --screen` would draw its screens on the top panel and a
+keypad on the touch panel below, the gamepad sending the Cardputer's keys (`SPEC.md` 5 has the table). It isn't
+installed on the DS+ yet (DS-2 brings the launch script and `make deploy-rgds`), and it hasn't drawn on the real panels
+(DS-3, with you watching). `--wayland`, `--gamepad`, `--touch`, `--power-key` and `--return` are for testing
+against a fake compositor and FIFOs of input events; the demo build refuses the DS+'s own compositor.
+
 ## For developers
 
 `make test` is the whole check (gofmt, vet on the host, arm64 and the demo build, race tests, and that the release

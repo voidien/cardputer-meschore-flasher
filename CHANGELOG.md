@@ -57,3 +57,15 @@
   axis held longest, not the first to move; the Weston step names each screen (DSI-1, DSI-2); the check no longer
   counts a commented-out line as a Weston setting or an sshd_config comment as a setting, and also reads the model
   name the DS+ keeps in `/mnt/vendor/oem/board.ini`.
+- The RG DS Plus port's second phase, DS-1, built and tested against fakes only: nothing has run on the DS+ yet. On an
+  RG DS Plus, `--screen` puts the screens on the top panel (56×21, Terminus built in) and a keypad on the touch panel
+  below: tap buttons for the screen's actions, and a keyboard in a text box that never shows what is typed. The buttons
+  send the Cardputer's keys (A Enter, B Esc and held 3 s quits, X `?`, Y `y`, L1 and R1 a page, the D-pad the arrows,
+  Select Tab and held 3 s locks, Select + Start Ctrl+C, Return Esc), Power locks, and with the lid shut both panels are
+  dark while a flash or setup carries on. The hint line names the buttons; Help, the Board with no board, the low
+  battery advice, the setup's clock and a refused port say what fits the DS+. The status line's battery is the lower
+  of its two gauges, and its folders are root's even when the menu starts it with `HOME=/`.
+- After a sleep during a flash or setup, the DS+ says how long it slept and that the board may have lost power, on
+  that flash's or setup's screens and its result, and in `screen.log`.
+- With no CA certificates on the device, a catalog update or download says so plainly and fetches nothing.
+- Fixed in the DS+'s bottom panel before it ever ran: a tap made with the lid shut could type once the lid opened.
