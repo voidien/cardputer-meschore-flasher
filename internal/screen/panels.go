@@ -31,9 +31,9 @@ type PanelOptions struct {
 	// Wayland is the compositor's socket; "" is $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY when both are set, else
 	// DefaultWayland.
 	Wayland string
-	// Gamepad, Touch and PowerKey are event devices (FIFOs of events, for testing); "" finds each by name under
-	// InputClass, never by number. A device not found is logged and the rest go on.
-	Gamepad, Touch, PowerKey string
+	// Gamepad, Touch, PowerKey and Return (adc-keys) are event devices (FIFOs of events, for testing); "" finds each
+	// by name under InputClass, never by number. A device not found is logged and the rest go on.
+	Gamepad, Touch, PowerKey, Return string
 	Log                      io.Writer
 	// Lock is sent once Select has been held HoldToLock, and on a press of Power: the screen lock (internal/ui's
 	// LockMsg). nil: neither locks.
@@ -226,6 +226,7 @@ func RunPanels(m tea.Model, o PanelOptions) (tea.Model, error) {
 		{"gamepad", o.Gamepad, GamepadName, pad.Event},
 		{"touch", o.Touch, TouchName, touch.Event},
 		{"power", o.PowerKey, PowerKeyName, power.Event},
+		{"return", o.Return, ADCKeysName, pad.ReturnEvent},
 	} {
 		r := open(in.name, in.path, in.match)
 		if r == nil {

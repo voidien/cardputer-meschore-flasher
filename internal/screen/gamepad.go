@@ -172,6 +172,17 @@ func (p *Pad) hatMoved(code uint16, value int32) {
 	}
 }
 
+// keyBack is Return, beside the screens, on adc-keys (research I7, DS-0's C19).
+const keyBack = 158
+
+// ReturnEvent takes an event from adc-keys: Return pressed is Esc, as B (SPEC.md 11, 30 Nov). It has no hold:
+// only B held quits.
+func (p *Pad) ReturnEvent(e Event) {
+	if e.Type == evKey && e.Code == keyBack && e.Value == 1 {
+		p.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	}
+}
+
 // startRepeat sends key again after d, and then every padRepeatEvery, until stopRepeat. Called with p.mu held.
 func (p *Pad) startRepeat(key tea.KeyType, d time.Duration) {
 	after := p.after

@@ -146,3 +146,16 @@ func TestPadEventsDropped(t *testing.T) {
 		t.Errorf("Select forgotten after the drop: %q, want no chord and no lock", got)
 	}
 }
+
+// Return, on adc-keys, is Esc, once a press, with no hold (SPEC.md 11, 30 Nov).
+func TestPadReturn(t *testing.T) {
+	var got []string
+	p := &Pad{Send: func(m tea.Msg) { got = append(got, m.(tea.KeyMsg).String()) }}
+	for _, e := range []Event{{Type: evKey, Code: keyBack, Value: 1}, {Type: evKey, Code: keyBack, Value: 2},
+		{Type: evKey, Code: keyBack, Value: 0}, {Type: evKey, Code: 28, Value: 1}} {
+		p.ReturnEvent(e)
+	}
+	if strings.Join(got, " ") != "esc" {
+		t.Errorf("%v", got)
+	}
+}
