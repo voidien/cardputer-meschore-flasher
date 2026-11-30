@@ -565,7 +565,7 @@ func (m *Model) View() string {
 	lines = append(lines, m.statusLine(w))
 	lines = append(lines, body...)
 	lines = append(lines, msgLines...)
-	lines = append(lines, cut(hint, w))
+	lines = append(lines, cut(m.words().shownHint(hint), w))
 	if len(lines) > h {
 		lines = lines[len(lines)-h:]
 	}

@@ -1,6 +1,10 @@
 package ui
 
-import "meshflash/internal/device"
+import (
+	"strings"
+
+	"meshflash/internal/device"
+)
 
 // words are what the screens say differently on each device meshflash runs on (docs/rgdsplus-research.md 6.4): its
 // name, where a board plugs in, what to plug in on a low battery, and its keys for the lock, quitting and Ctrl+C.
@@ -17,6 +21,36 @@ type words struct {
 	lockHelp    string // Help's footer paragraph on the lock
 	dialout     bool   // Help's footer gives the dialout commands (a device whose user may lack the group)
 	buttons     []string
+	// buttonHint: the hint line names the device's buttons for the keys they send (buttonHint).
+	buttonHint bool
+}
+
+// shownHint is the hint line as this device shows it.
+func (wd *words) shownHint(h string) string {
+	if wd.buttonHint {
+		return buttonHint(h)
+	}
+	return h
+}
+
+// buttonNames are the RG DS Plus's buttons for the keys a hint names (SPEC.md 11, 30 Nov): its top panel's hint
+// line says which button to press. Help and the bottom panel's tap buttons keep the keys' names, and the letter
+// keys (u, s, c...) are the bottom panel's, so they stay as they are.
+var buttonNames = map[string]string{
+	"enter": "A", "esc": "B", "?": "X", "y": "Y", "tab": "select", "space": "R1", "b": "L1", "j/k": "▲▼",
+}
+
+// buttonHint rewrites each "key word" of a hint with the button for the key: "enter choose  s set up  ? help"
+// becomes "A choose  s set up  X help". "any other key no" stays: any button but Y says no.
+func buttonHint(h string) string {
+	parts := strings.Split(h, "  ")
+	for i, p := range parts {
+		key, word, ok := strings.Cut(p, " ")
+		if b, found := buttonNames[key]; found && ok && !strings.HasPrefix(p, "any other key") {
+			parts[i] = b + " " + word
+		}
+	}
+	return strings.Join(parts, "  ")
 }
 
 var cardputerWords = words{
@@ -58,8 +92,10 @@ var dsPlusWords = words{
 		"L1, R1         b and space: a page back, a page on",
 		"D-pad          the arrows; up and down repeat when held",
 		"select         tab",
+		"Return         esc",
 		"bottom screen  the other keys: tap one, or type in a text box",
 	},
+	buttonHint: true,
 }
 
 // words are this device's.

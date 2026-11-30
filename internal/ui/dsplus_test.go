@@ -51,6 +51,34 @@ func TestDSPlusLockPage(t *testing.T) {
 	}
 }
 
+// On the DS+ the hint line names its buttons; the bottom panel still reads the keys' names.
+func TestDSPlusHintLine(t *testing.T) {
+	d := boardAt(t, 53, 14, []flash.Port{xiaoPort("ttyACM0")}, nil, nil)
+	d.settle()
+	cardputer := lastLine(d.view())
+	ds := newDriver(t, 53, 14, screensBackend(t, xiaoPort("ttyACM0")), onDSPlus)
+	ds.settle()
+	line := lastLine(ds.view())
+	if !strings.HasPrefix(line, "A choose") || !strings.Contains(line, "X help") || strings.Contains(line, "enter") {
+		t.Errorf("the DS+'s hint line: %q", line)
+	}
+	if _, _, hint := ds.m.Panel(); hint != cardputer {
+		t.Errorf("the panel's hint %q, want the keys' names %q", hint, cardputer)
+	}
+	for in, want := range map[string]string{
+		"j/k scroll  space page  any other key back": "▲▼ scroll  R1 page  any other key back",
+		"y yes  any other key no":                    "Y yes  any other key no",
+		"enter keep  esc cancel  tab next":           "A keep  B cancel  select next",
+		"j/k move  x delete  esc back  ? help":       "▲▼ move  x delete  B back  X help",
+	} {
+		if got := buttonHint(in); got != want {
+			t.Errorf("buttonHint(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func lastLine(v string) string { return v[strings.LastIndex(v, "\n")+1:] }
+
 // Panel: the hint's actions when no text box is open; the keyboard in one; a password's box marked; nothing while
 // locked.
 func TestPanel(t *testing.T) {
