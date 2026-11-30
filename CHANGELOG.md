@@ -52,3 +52,8 @@
   The touch step asks for three taps, top-left, top-right, bottom-right, and says which way the panel lies. The steps
   never ask you to press Power while the DS+ is awake; when it is asleep, the lid comes first, and a short Power press
   only as the last resort. The Auto Lock round asks the time Auto Lock is set to, and a shorter idle is not measured.
+- After DS-0's first run on the DS+: the steps know `muos2.bin` as the menu too (the DS+ runs it in place of
+  `dmenu.bin`), so the buttons step warns when the menu would also see the presses; the buttons step names the stick
+  axis held longest, not the first to move; the Weston step names each screen (DSI-1, DSI-2); the check no longer
+  counts a commented-out line as a Weston setting or an sshd_config comment as a setting, and also reads the model
+  name the DS+ keeps in `/mnt/vendor/oem/board.ini`.
