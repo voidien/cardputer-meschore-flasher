@@ -3660,8 +3660,8 @@ AUTOLOCK_IDLE = ("Now leave the DS+ untouched for more than %s: until this PC's 
                  "here: I ask the DS+ then, and if it doesn't answer I say how to wake it. Just Enter skips it.")
 AUTOLOCK_RX = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?)\.?\s*$", re.I)
 AUTOLOCK_MARGIN = 30  # s the probe needs past the idle's end, for the owner's y and the check after it
-AUTOLOCK_BACK = ("Set Auto Lock back in Settings once the menu is back (step 6's release, or a fresh start of the "
-                 "probe before step 5).")
+AUTOLOCK_BACK = ("Set Auto Lock back in Settings once the menu is back (step 3a.6's release, or a fresh start of the "
+                 "probe before step 3a.5).")
 AUTOLOCK_BACK_IF = "If you set Auto Lock for this round: " + AUTOLOCK_BACK[0].lower() + AUTOLOCK_BACK[1:]
 
 

@@ -144,8 +144,8 @@ before 3a and tell Claude.
    running and stops, with how to start it, if not. Optional, for step 4's last round: before starting the probe, set
    Auto Lock to its shortest in Settings (your call), and note the time it shows: step 4 asks for it. It then applies to
    steps 2 to 5 as well (a lock or sleep there: see "If the DS+ sleeps" above), and Settings is the menu's, which the
-   holding probe keeps away: set it back the next time the menu is back, at a fresh start before step 5 (release, wait
-   for the menu, Settings, hold, Apps) or after step 6's release (the signals step and the release remind you).
+   holding probe keeps away: set it back the next time the menu is back, at a fresh start before step 3a.5 (release,
+   wait for the menu, Settings, hold, Apps) or after step 3a.6's release (the signals step and the release remind you).
 2. **`STEP=buttons`** (C18, C19: I2 to I5, I7, I8; 3 to 6 minutes). Reads key and stick events from every input device
    but the touch panel and the headset ones, read-only, and each axis's range (EVIOCGABS); writes nothing. You press
    each button it names, once: A, B, X, Y, L1, R1, L2, R2, Select, Start, L3, the D-pad's four ways, the stick's four
