@@ -51,7 +51,7 @@ and one repository** for the CardputerZero and the RG DS Plus, the app telling w
 3. **Touch works only after the app turns it on.** The menu probably leaves the touch panel off for apps, and every
    published touch app writes 0 to `/sys/class/anbernic_misc/tpctrl` (I14). Touch can be read straight from evdev while
    Weston runs, as DSlot and the stock DS emulator do (I10). The Goodix panel reports ghost touches, so a key must count
-   only after two frames down (I13).
+   only once a contact has stayed down a moment (I13: two frames under protocol A, a time under B).
 4. **The buttons are a gamepad.** `ANBERNIC-rk3568-keys` carries A 304, B 305, Y 306, X 307, L1 308, R1 309,
    Select 310, Start 311, L2 314, R2 315 and the volume keys. The D-pad is a hat, not keys (I2). **The lid arrives
    as KEY_INSERT (close) and KEY_DELETE (open) on `rk805 pwrkey`** (I6). meshflash's Cardputer key table turns 111
@@ -337,7 +337,10 @@ tested at 53×14 (the Cardputer's LCD), 45×10 and 40×10 ([38] `internal/ui/dri
   multitouch protocol A or B is unknown.
 - **I13** [likely] The Goodix panel "reports brief contacts at a finger's previous position (before this filter,
   `l`, `s`, Enter on the keyboard ran `lss`)"; the fix is that "A contact presses once it has stayed down two frames"
-  ([2] "Touch."). Seen on the stock kernel under Omarchy's own userland.
+  ([2] "Touch."). Seen on the stock kernel under Omarchy's own userland. Counting frames works only under multitouch
+  protocol A, where every frame arrives; under protocol B or single touch the input core drops a value that hasn't
+  changed, so a still finger sends no frames, and a contact must be timed instead (DS-0's touch step judges one by the
+  DS+'s event times, 20 ms; DS-0's second review, a desk check, 30 Nov 2026).
 - **I14** [confirmed] Touch needs `tpctrl` at 0: "# 0 turns the touch panel on. echo 0 >
   /sys/class/anbernic_misc/tpctrl" ([9] `DSlot.sh`); rgds-terminal writes it too ([8] `Terminal.sh:15-16`). Why,
   [likely]: the menu writes 1 when it starts an app, and "`tpctrl != 0` causes the kernel driver to silently drop
@@ -397,7 +400,10 @@ tested at 53×14 (the Cardputer's LCD), 45×10 and 40×10 ([38] `internal/ui/dri
   as "dsboot_install" ([10] README, install step 4), `Terminal.sh` as "Terminal" ([8]). No metadata file is used by
   any published app.
 - **L3** [UNVERIFIED] How the menu runs the script (through its `#!` line, or `sh`/`bash` explicitly). Every
-  published DS+ app script starts with `#!/bin/bash`.
+  published DS+ app script starts with `#!/bin/bash`. What each way asks of the launch script: run with `sh`, it must
+  be plain sh (or re-exec itself under bash); sourced, it may use bash but must not `exit` or `exec`, which would end
+  the menu's own shell; fed on stdin or with `-c`, it has no path of its own, so it can't find its folder from `$0`.
+  DS-0's probe records which (C15; DS-0's second review, a desk check, 30 Nov 2026).
 - **L4** [likely] How an app starts, from static reverse engineering of the V1.0 image: `dmenu.bin` writes two lines
   to `/tmp/.next`, `/mnt/vendor/subscreen/launch.sh apk apps 0 &` and the script's path, then exits;
   `/mnt/vendor/ctrl/dmenu_ln` runs them; `launch.sh` sets `runapp` to 1 and starts `subscreen.dge` ([11] README §3.2
@@ -541,8 +547,10 @@ over: the DS+ has no `.desktop` launcher, no sudo and no user `void`.
   kernel has a CW2015 gauge driver and the RTL8821CS module, neither in the defconfig), so only `/proc/config.gz` on the
   device settles it. The owner's boards (Heltec v4, ESP32-S3 native USB; RAK 4631, Seeed Xiao nRF52, Wio Tracker L1
   Pro, nRF52840) are all CDC-ACM ([38] `SPEC.md` §11; `docs/meshcore-flashing.md` §6).
-- **U12** [UNVERIFIED] ch341 (CH340, CH9102). The defconfig leaves it out ([26]); whether Anbernic built it is
-  unknown. None of the owner's boards needs it.
+- **U12** [UNVERIFIED] ch341 (CH340, CH340K: 1a86:7523, 7522). The defconfig leaves it out ([26]); whether Anbernic
+  built it is unknown. None of the owner's boards needs it. A CH9102 (1a86:55d4) isn't in ch341's table: it binds
+  cdc_acm as a ttyACM (`docs/meshcore-flashing.md`), as the owner's boards do (corrected: DS-0's second review, a
+  desk check, 30 Nov 2026).
 - **U13** [confirmed] The stock kernel has no USB network gadget function and no TUN: "`CONFIG_USB_CONFIGFS_RNDIS`,
   `ECM`, `NCM` are unset) and no PPP, SLIP or TUN" ([3] intro).
 - **U14** [confirmed] `CONFIG_DEVTMPFS` is set ([1] "Kernel and userland"), so `/dev/ttyACM*` appear without udev.
@@ -688,7 +696,8 @@ and 15 (`run.go`, `keys.go:16-37`), the first backlight in `/sys/class/backlight
 6. **Touch** (new `touch.go`): ranges from EVIOCGABS (`golang.org/x/sys/unix`); protocol A and B both handled, and
    BTN_TOUCH; one contact followed at a time. A contact counts only after two frames down (I13), and a key acts on
    lift inside the same key, so a ghost can never type `y` or Enter. Mapped onto the bottom panel unrotated, pending
-   the corner check (section 7, C24).
+   the corner check (section 7, C24). The contact rule is two frames under protocol A and a time under protocol B and
+   single touch (I13).
 7. **The on-screen keyboard** (new `osk.go`). Simplest with what exists: draw the bottom panel as a second `Grid`
    with the same font at a larger scale (×4 gives 42×16 cells; a key of 4×3 cells is 96×144 px, wider than
    rgds-terminal's 68 px unit, D28), and hit-test touches by cell. No new drawing code. Every key sends the
@@ -918,7 +927,11 @@ optional listing, which connects without drawing.
 
 - **C16** (owner present; writes a log) Whether anything signals or kills an app (I17, I21): a script like C15 that
   sets `trap 'echo "$(date +%s) TERM" >> "$(dirname "$0")/sig.txt"' TERM` (and the same for HUP and INT) and
-  sleeps; press Menu, Menu + Start, Return and power, and leave it idle past Auto Lock's shortest time.
+  sleeps; press Menu, Menu + Start, Return and power, and leave it idle past Auto Lock's shortest time. A shell can't
+  trap a signal it was started with ignored, and a non-interactive sh starts `app &` with INT and QUIT ignored, so a
+  script can miss an INT that meshflash would get (Go's signal.Notify takes an ignored signal back): DS-0's probe
+  records which signals it started with ignored, and its summary says when INT can't show (DS-0's second review, a
+  desk check, 30 Nov 2026).
 
 ### 7.5 Input
 
@@ -964,7 +977,9 @@ optional listing, which connects without drawing.
   (save it, `echo 0 > /sys/class/anbernic_misc/tpctrl`, put it back after), touch the bottom panel's top-left and
   bottom-right corners with the stylus during
   `timeout 15 evtest <touch event> | grep -E 'POSITION|TRACKING|SLOT|BTN_TOUCH|SYN_MT'`. Expect about (0,0) and
-  (1023,767) if unrotated. Repeat with Swap Screens on.
+  (1023,767) if unrotated. Repeat with Swap Screens on. Two taps on one diagonal can't tell unrotated from X and Y
+  swapped, nor a flip from a quarter turn: DS-0's step names the pair that remains, and a third tap (top-right) would
+  settle it (DS-0's second review, a desk check, 30 Nov 2026).
 
 ### 7.6 Files, SSH and the network
 
@@ -1042,8 +1057,9 @@ optional listing, which connects without drawing.
   mounting it is a change, so ask first), then `cat /sys/kernel/debug/regulator/regulator_summary`.
 - **C38** (owner present; writes a log) The lid during an app: an Apps script that runs `dmesg -c >/dev/null` (this
   clears the kernel log), sleeps 40 s and saves `dmesg` beside itself; close the lid for 5 s and open it. Look for
-  "PM: suspend entry", and whether a board on the host port re-enumerates (`ls -l /dev/serial/by-id` before and
-  after).
+  "PM: suspend entry", and whether a board on the host port re-enumerates. A by-id name comes back the same after a
+  re-enumeration, so the names before and after can't show one: DS-0's lid step compares each port's USB device
+  number and reads the kernel's USB disconnect and new-device lines (DS-0's second review, a desk check, 30 Nov 2026).
 - **C39** (owner present) With a board on the host port, plug and unplug the charger during `dmesg -w` and look for
   a USB disconnect (U6). With a USB power meter on the port, watch a Heltec v4 during its first advert (U5).
 - **C40** (owner present; only if 8.5 picks it) Whether sleep can be held off: C38 again while
@@ -1160,7 +1176,8 @@ writes only on the owner's go. 8.5.1 is (a), so C40 is not run. Four wait for th
      power key, so not attempted.
    - (b) (a), plus holding sleep off while writing, if the device check (C40) finds a way that works.
    - (c) Leave the stock behaviour and say nothing.
-2. **A board with a USB chip this firmware has no driver for** (CH340 or CH9102, if C4 shows none; none of your boards).
+2. **A board with a USB chip this firmware has no driver for** (a CH340, if C4 shows no ch341; a CH9102 uses
+   cdc_acm, as your boards do; none of your boards has a CH340).
    - (a) **The Board screen says it is plugged in but this firmware can't talk to its USB chip.** Otherwise the board
      just never appears, with no reason given.
    - (b) Show nothing, as now.
