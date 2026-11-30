@@ -56,6 +56,12 @@ func TestKeypadButtons(t *testing.T) {
 	sends(t, k, "▲", "up")
 	sends(t, k, "▼", "down")
 
+	// No hint (the lock's page): no buttons.
+	k.Show(false, false, "")
+	if len(k.keys) != 0 {
+		t.Errorf("buttons with no hint: %v", keyLabels(k))
+	}
+
 	// A question: y says yes; the rest, no (Esc, never a yes).
 	k.Show(false, false, "y yes  any other key no")
 	if got := strings.Join(keyLabels(k), ","); got != "y,esc,enter,?" {

@@ -141,7 +141,12 @@ func (k *Keypad) layout() {
 }
 
 // buttons are the tap buttons for the hint's actions, three to a row, then Enter, Esc and ? if the hint has none.
+// No hint is no buttons: every screen draws one, so none means the lock's page, where nothing but the unlock's
+// buttons does anything (or no model yet).
 func (k *Keypad) buttons() []padKey {
+	if strings.TrimSpace(k.hint) == "" {
+		return nil
+	}
 	type action struct {
 		top, bottom string
 		msg         tea.KeyMsg
@@ -175,7 +180,7 @@ func (k *Keypad) buttons() []padKey {
 		add("enter", "", tea.KeyMsg{Type: tea.KeyEnter})
 	}
 	if !esc {
-		add("esc", "back", tea.KeyMsg{Type: tea.KeyEsc})
+		add("esc", "", tea.KeyMsg{Type: tea.KeyEsc}) // what Esc does here is the screen's: on Board it quits
 	}
 	if !help {
 		add("?", "help", runes('?'))
