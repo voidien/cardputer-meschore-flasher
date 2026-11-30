@@ -20,11 +20,9 @@ compositor; no rumble); the message after a sleep during a flash or setup (`CLOC
 `CLOCK_MONOTONIC`); a flaky `TestRunPanels` fixed (a tap made with the lid shut typed once it opened); and
 8.7.2's clear error when the device has no CA certificates. `make test` passed after the wiring and the sleep.
 
-Still to do, in this order:
-
-- **Piece 13, SPEC.md**: what differs on the DS+ (sections 1, 2, 4, 5, 6.1, 8, 9), with a line under "Changes to
-  this spec"; CHANGELOG and README for DS-1.
-- **The report** at DS-1's end, then stop before DS-2.
+Piece 13 (SPEC.md, with CHANGELOG and README) followed the same day: DS-1 is done. Left out: the rumble on a key
+(8.3.4, optional) and the `/proc` port-holder scan (research 6.1, not one of these pieces; `docs/handoff.md` 8, item 7).
+Next is DS-2, on the owner's go.
 
 1. **Device, battery, folders** (done: `internal/device`, `internal/app/deps.go`). `device.Detect`; the lower of
    the DS+'s two gauges (8.5.4); `HOME=/` from the menu replaced by passwd's home (8.6.3).

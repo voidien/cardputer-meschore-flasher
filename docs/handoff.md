@@ -397,8 +397,11 @@ flashes real boards); only the written notes are missing. `make device-logs` (re
 run, with the Cardputer on) copies back `screen.log` and `keyrate.txt`, from which most of them can be rebuilt; the
 peak memory needs another flash and `make device-mem`, with the owner.
 
-Your next job is DS-1 (SPEC §12), once the owner says to start it: the backends against fakes, with this spec made
-to say what differs on the DS+. Ask before any choice the owner would see.
+**DS-1 is done (30 Nov 2026):** the backends against fakes, SPEC saying what differs on the DS+
+(`docs/ds1-design.md` has what was built). The owner was away for its last part: the defaults taken then are 8, item
+7, to confirm. Your next job is DS-2 (SPEC §12: the launch script, the icon shown first, `make deploy-rgds`, a zip
+for the card, the demo drawing both panels into files), once the owner says to start it. Ask before any choice the
+owner would see.
 
 Hard rules for the DS+ are in `CLAUDE.md`: never draw on a panel or connect to Weston unless the owner is watching;
 never write `/sys/class/anbernic_misc` or a backlight except in a step the runbook names, putting it back; anything that
