@@ -7,6 +7,8 @@ pair, recorded evdev bytes, fake `/sys` trees), in virtual time.
 
 ## The pieces, in build order
 
+Done and committed so far: 1 to 8 (the Wayland client in `internal/screen/wl`, the fake in `wl/wltest`).
+
 1. **Device, battery, folders** (done: `internal/device`, `internal/app/deps.go`). `device.Detect`; the lower of
    the DS+'s two gauges (8.5.4); `HOME=/` from the menu replaced by passwd's home (8.6.3).
 2. **Pixel formats and a glyph scale** (`internal/screen/fb.go`). `Geometry.Format`: RGB565 (2 bytes, the Zero) or
@@ -40,7 +42,8 @@ pair, recorded evdev bytes, fake `/sys` trees), in virtual time.
 9. **The bottom panel** (`osk.go`): a second grid in the same font at ×4 (42×16 cells): outside a text box, big tap
    buttons for the screen's actions plus Enter, Esc and `?` (8.3.1); inside one, QWERTY with a number row and a
    symbols page, Enter, Esc, Tab and Backspace always shown (8.3.2); a password's text never drawn there (8.3.3).
-   A short rumble on each key (8.3.4). Touches hit-tested by cell.
+   A short rumble on each key (8.3.4). Touches hit-tested by cell. The tap buttons are read from the hint line
+   View drew (`ui.Model.Panel`): its "key word" pairs, two spaces apart, so no screen keeps a second list.
 10. **The DS+ run loop** (`panels.go`): `RunPanels`, the twin of `Run`: two windows (the top one by output order
     and `lcdswap`, D6, D9; never by a hard-coded name), the inputs, both backlights (`backlight` is the bottom,
     `backlight1` the top, D23), dark while locked or the lid is shut, lit again before it returns; a backlight is
