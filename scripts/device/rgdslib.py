@@ -1041,9 +1041,15 @@ HOST_HELP = ("give it as --host root@<address> (with make, RGDS=root@<address> a
              "make device-check-rgds RGDS=root@<address>). The address is in your router's list of devices or the "
              "DS+'s Wi-Fi settings; root@anbernic.local may also work if the DS+ runs Avahi (L21).")
 
-# How to wake a sleeping DS+ (I19: the lid resumes it in about 3 s). A gamepad button may not: its keys are polled.
-WAKE = ("open the lid; if it is open already, close it for a moment and open it again (it resumes in about 3 s; a "
-        "gamepad button may not wake it)")
+# How to wake a sleeping DS+, in whole sentences after "To wake it: " (I19: the lid resumes it in about 3 s). A
+# gamepad button may not: its keys are polled. A short Power press is the last resort, for a DS+ still asleep after
+# the lid; while it is awake Power is never pressed: it sleeps it, and the steps measure what a sleep does (the
+# owner's answer, 30 Nov 2026). An awake DS+ off the Wi-Fi doesn't answer either, and the holding probe may leave
+# its screens dark, so the Wi-Fi comes before the last resort.
+WAKE = ("Open the lid; if it is open already, close it for a moment and open it again (it resumes in about 3 s; a "
+        "gamepad button may not wake it). Give its Wi-Fi a minute to come back, and check the DS+ is on your Wi-Fi. "
+        "Only if it still doesn't answer this PC after that, and its screens stay dark, press Power once, briefly: "
+        "the last resort. While the DS+ is awake, never press Power: it puts it to sleep.")
 
 
 def fill(text, host):
@@ -1125,15 +1131,18 @@ def _why_ssh_failed(stderr, host):
         return "This PC has no ssh command: install the OpenSSH client (on Debian or Ubuntu, openssh-client)."
     if e.startswith("ssh: no answer within"):  # devicelib.ssh's own time limit, not ssh's
         return ("The DS+ stopped answering before the check ended (%s): the link dropped, or the DS+ slept (a "
-                "closed lid sleeps it). To wake it, %s; then try again." % (e[len("ssh: "):], WAKE))
+                "closed lid sleeps it). To wake it: %s Then try again." % (e[len("ssh: "):], WAKE))
     if "permission denied" in low:
         return ("The DS+ refused a key login. " + KEY_LOGIN + " (If you gave an ssh alias, its ~/.ssh/config entry "
                 "needs User root.)" + said)
     if "could not resolve hostname" in low or "name or service not known" in low:
         return "This PC can't find that host name: " + HOST_HELP + said
     if "timed out" in low or "no route to host" in low or "network is unreachable" in low:
-        return ("The DS+ didn't answer within 8 s: asleep (the lid closed), switched off, or not on this Wi-Fi. "
-                "To wake it, %s; check it is on your Wi-Fi, and try again.%s" % (WAKE, said))
+        # The address first: waking an awake DS+ by the lid sleeps it for nothing.
+        return ("The DS+ didn't answer within 8 s: asleep (the lid closed), switched off, off this Wi-Fi, or at "
+                "another address. First look in your router's list of devices: if the DS+ is there at another "
+                "address, run again with that one. If not, it may be asleep. To wake it: %s Then try again.%s" % (
+                    WAKE, said))
     if "connection refused" in low:
         return ("The DS+ answered, but no ssh server listens there: its sshd may be off (stock starts it from "
                 "/etc/init.d/S50sshd, L21), or the address is another device's." + said)
@@ -1148,7 +1157,7 @@ def _why_ssh_failed(stderr, host):
                 "say yes only at home, on your own Wi-Fi), and also sets up the key login. " + KEY_LOGIN + said)
     if not e:
         return ("ssh to the DS+ failed (exit 255) without a word: most often the link dropped (ssh gives up after "
-                "about 40 s with no answer): the DS+ slept or left the Wi-Fi. To wake it, %s; then try again." % WAKE)
+                "about 40 s with no answer): the DS+ slept or left the Wi-Fi. To wake it: %s Then try again." % WAKE)
     return "ssh to the DS+ failed (exit 255):" + said
 
 

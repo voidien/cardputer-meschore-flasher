@@ -1325,14 +1325,21 @@ def touch_event_bytes(events, t0=1764410400.0):
 
 
 SYN = (0, 0, 0)
-# Protocol B, as a Goodix panel sends it: a two-frame tap at the top-left, a one-frame ghost beside it, a two-frame
-# tap at the bottom-right.
+# Protocol B, as a Goodix panel sends it: a two-frame tap at the top-left, a one-frame ghost beside it, then
+# two-frame taps at the top-right and the bottom-right (the order the owner taps: their answer, 30 Nov 2026).
 TOUCH_EVENTS = [
     (3, 47, 0), (3, 57, 5), (3, 53, 12), (3, 54, 9), (1, 330, 1), SYN, (3, 53, 13), SYN, (3, 57, -1), (1, 330, 0), SYN,
     (3, 57, 6), (3, 53, 14), (3, 54, 10), (1, 330, 1), SYN, (3, 57, -1), (1, 330, 0), SYN,
-    (3, 57, 7), (3, 53, 1010), (3, 54, 760), (1, 330, 1), SYN, (3, 54, 761), SYN, (3, 57, -1), (1, 330, 0), SYN]
+    (3, 57, 7), (3, 53, 1012), (3, 54, 11), (1, 330, 1), SYN, (3, 53, 1013), SYN, (3, 57, -1), (1, 330, 0), SYN,
+    (3, 57, 8), (3, 53, 1010), (3, 54, 760), (1, 330, 1), SYN, (3, 54, 761), SYN, (3, 57, -1), (1, 330, 0), SYN]
 TOUCH_AXES = {"47": {"value": 0, "min": 0, "max": 9}, "53": {"value": 0, "min": 0, "max": 1024},
               "54": {"value": 0, "min": 0, "max": 768}, "57": {"value": 0, "min": 0, "max": 65535}}
+
+
+def corners(*a, **k):
+    """corner_words' two lines (the taps, the panel) as one, for the tests that look for words in either."""
+    taps, panel = cr.corner_words(*a, **k)
+    return taps if panel is None else "%s: %s" % (taps, panel)
 
 
 class TouchAndButtons(unittest.TestCase):
@@ -1343,14 +1350,19 @@ class TouchAndButtons(unittest.TestCase):
         for i, (y, c, v) in enumerate(TOUCH_EVENTS):
             tc.feed({"e": "event1", "t": i * 0.01, "y": y, "c": c, "v": v})
         cs = tc.close()
-        self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 2), ((14, 10), 1), ((1010, 760), 2)])
+        self.assertEqual([(c["first"], c["frames"]) for c in cs],
+                         [((12, 9), 2), ((14, 10), 1), ((1012, 11), 2), ((1010, 760), 2)])
         self.assertTrue(tc.protocol(TOUCH_AXES).startswith("B (slots and tracking IDs"))
-        # Two taps on one diagonal can't tell unrotated from swapped: the words say so.
-        self.assertEqual(cr.corner_words(cs, TOUCH_AXES), "first tap at (12,9), last at (1010,760) of 1024x768: "
-                                                          "as expected (about (0,0) and (1023,767)): unrotated, or "
-                                                          "X and Y swapped (two taps on one diagonal can't tell "
-                                                          "those apart)")
-        self.assertIn("both axes flipped", cr.corner_words([cs[2], cs[0]], TOUCH_AXES))
+        # Three corners settle it: the one-frame ghost between them doesn't count. The taps and the panel's reading
+        # are two lines, so the reading starts one.
+        self.assertEqual(cr.corner_words(cs, TOUCH_AXES), (
+            "top-left (12,9), top-right (1012,11), bottom-right (1010,760) of 1024x768",
+            "unrotated, as expected: screen x from raw x, screen y from raw y"))
+        # The same taps the other way round read as a swap, which the landscape ranges flag.
+        w = corners([cs[3], cs[2], cs[0]], TOUCH_AXES)
+        self.assertIn("X and Y swapped and both flipped (mirrored across the other diagonal)", w)
+        self.assertIn("yet its ranges are landscape (1024x768): look at the numbers (taps that went down or up an edge "
+                      "first, such as top-left, bottom-left, bottom-right, read as a swap or a quarter turn)", w)
 
     def test_protocol_a(self):
         tc = cr.Touches()
@@ -1471,7 +1483,7 @@ class HandsPrograms(Base):
         for k, v in got:
             if k == "dev" and v["k"] == "E":
                 tc.feed(v)
-        self.assertEqual(len(tc.close()), 3)
+        self.assertEqual(len(tc.close()), 4)
         self.s.send("stop")
         got = self.until(lambda kind, v: kind == "result")
         r = got[-1][1]
@@ -1679,13 +1691,14 @@ class ProtocolA(unittest.TestCase):
 
     def test_gt9xx_taps(self):
         evs = [(1, 330, 1)] + self.frame(12, 9) + self.frame(13, 9) + self.frame(13, 10) + self.frame(13, 10)
-        evs += [(1, 330, 0), SYN, (1, 330, 1)] + self.frame(1010, 760) + self.frame(1011, 761) + \
-            self.frame(1011, 761) + [(1, 330, 0), SYN]
+        evs += [(1, 330, 0), SYN, (1, 330, 1)] + self.frame(1012, 10) + self.frame(1012, 11) + [(1, 330, 0), SYN]
+        evs += [(1, 330, 1)] + self.frame(1010, 760) + self.frame(1011, 761) + self.frame(1011, 761) + \
+            [(1, 330, 0), SYN]
         tc, cs = self.feed(evs)
-        self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 4), ((1010, 760), 3)])
+        self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 4), ((1012, 10), 2), ((1010, 760), 3)])
         self.assertTrue(tc.protocol({}).startswith("A (SYN_MT_REPORT frames, tracking IDs in each"))
-        self.assertIn("as expected (about (0,0) and (1023,767)): unrotated, or X and Y swapped",
-                      cr.corner_words(cs, TOUCH_AXES, tc.real, tc.rule()))
+        self.assertIn("unrotated, as expected: screen x from raw x, screen y from raw y",
+                      corners(cs, TOUCH_AXES, tc.real, tc.rule()))
 
     def test_gt9xx_ghost(self):
         evs = [(1, 330, 1)] + self.frame(500, 400) + [(1, 330, 0), SYN, (1, 330, 1)] + self.frame(20, 20) + \
@@ -1757,17 +1770,41 @@ class CheckEdges(Base):
         self.assertIn("delete it yourself (your call): ssh root@<address> rm %s\n" % rl.PROBE_OUT, printed)
 
 
+class Ticks:
+    """This PC's clock for a scripted step (Hands.clock), in virtual time: it moves only when an answer says so."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+# The time of day a scripted step's prompts name (Hands.wall): fixed, 20 s past a whole minute, so the Auto Lock
+# round's end, rounded up to the minute, is known to the second.
+WALL = 1764410400.0 + 20
+
+
 def scripted(step, root, out, answers):
-    """A Hands for the tests: the program runs here on the fake DS+, and each question gets the next answer."""
+    """A Hands for the tests: the program runs here on the fake DS+, and each question gets the next answer. An
+    answer given as (text, s) is typed s seconds after its prompt, by Hands.clock (Ticks): nothing sleeps. One given
+    as a function is called with the Hands and the prompt, and its return is the answer (it may wait for the DS+)."""
     h = cr.Hands(step, None, out, keys=False)
     h.local, h.extra, h.answers = True, ["--root", root, "--fake"], list(answers)
+    h.clock, h.wall = Ticks(), lambda: WALL
 
     def key(prompt, timeout=3600):
+        if h.answers and callable(h.answers[0]):
+            return h.answers.pop(0)(h, prompt)
         h.drain_keys()
         h.tell(prompt)
         if not h.answers:
             raise cr.Abort("the test has no answer for: %s" % prompt[:80])
-        return h.answers.pop(0)
+        a = h.answers.pop(0)
+        if isinstance(a, tuple):
+            a, wait = a
+            h.clock.now += wait
+        return a
 
     h.key = key
     return h
@@ -1839,11 +1876,14 @@ class HandsFlows(Base):
 
     def test_signals_with_the_auto_lock_round_skipped(self):
         self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
-        code, summary, printed = self.run_step("signals", ["", "", "", "", "s"])
+        code, summary, printed = self.run_step("signals", ["", "", "", "", ""])
         self.assertEqual(code, 0, summary)
         self.assertIn("C16 I17 Menu+Start: the probe is still running", summary)
         self.assertIn("C16 Auto Lock: skipped (not measured)", summary)
-        self.assertIn("C16 I19 Power: not pressed", summary)
+        # The step can't know whether Power was pressed (the last resort, to wake a DS+ asleep): only that it never
+        # asked for it.
+        self.assertIn("C16 I19 Power: not asked for (it sleeps the DS+; hands lid measures what a sleep does to an "
+                      "app)", summary)
 
 
 class SecondSignal(Base):
@@ -2538,21 +2578,24 @@ class StillTaps(unittest.TestCase):
 
     def test_protocol_b(self):
         tc = cr.Touches()
-        cs = timed(tc, self.b_tap(1.0, 12, 9, 5, 1.15) + self.b_tap(3.0, 1010, 760, 6, 3.15) +
-                   self.b_tap(5.0, 500, 400, 7, 5.01))
-        self.assertEqual([c["frames"] for c in cs], [1, 1, 1])
-        self.assertEqual([tc.real(c) for c in cs], [True, True, False], "by time: 150, 150 and 10 ms")
+        cs = timed(tc, self.b_tap(1.0, 12, 9, 5, 1.15) + self.b_tap(2.0, 1012, 11, 6, 2.15) +
+                   self.b_tap(3.0, 1010, 760, 7, 3.15) + self.b_tap(5.0, 500, 400, 8, 5.01))
+        self.assertEqual([c["frames"] for c in cs], [1, 1, 1, 1])
+        self.assertEqual([tc.real(c) for c in cs], [True, True, True, False], "by time: 150, 150, 150 and 10 ms")
         self.assertEqual(tc.rule(), "20 ms")
-        self.assertIn("as expected", cr.corner_words(cs, TOUCH_AXES, tc.real, tc.rule()))
+        w = corners(cs, TOUCH_AXES, tc.real, tc.rule())
+        self.assertIn("unrotated, as expected", w)
+        self.assertNotIn("not used", w, "the 10 ms ghost is no tap")
 
     def test_single_touch(self):
         tc = cr.Touches()
         cs = timed(tc, [(1.0, [(1, 330, 1), (3, 0, 12), (3, 1, 9)]), (1.15, [(1, 330, 0)]),
+                        (2.0, [(1, 330, 1), (3, 0, 1012), (3, 1, 11)]), (2.15, [(1, 330, 0)]),
                         (3.0, [(1, 330, 1), (3, 0, 1010), (3, 1, 760)]), (3.15, [(1, 330, 0)])])
-        self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 1), ((1010, 760), 1)])
+        self.assertEqual([(c["first"], c["frames"]) for c in cs], [((12, 9), 1), ((1012, 11), 1), ((1010, 760), 1)])
         self.assertTrue(all(tc.real(c) for c in cs))
-        self.assertTrue(cr.corner_words(cs, TOUCH_AXES, tc.real, tc.rule()).startswith(
-            "first tap at (12,9), last at (1010,760)"))
+        self.assertTrue(corners(cs, TOUCH_AXES, tc.real, tc.rule()).startswith(
+            "top-left (12,9), top-right (1012,11), bottom-right (1010,760) of 1024x768: unrotated"))
 
     def test_protocol_a_still_by_frames(self):
         tc = cr.Touches()
@@ -2562,14 +2605,260 @@ class StillTaps(unittest.TestCase):
         self.assertFalse(tc.real(cs[0]), "under A every frame arrives: one frame is a ghost, however long")
         self.assertEqual(tc.rule(), "two frames")
 
-    def test_two_diagonal_taps_claim_no_more(self):
-        portrait = {"53": {"value": 0, "min": 0, "max": 768}, "54": {"value": 0, "min": 0, "max": 1024}}
-        w = cr.corner_words([{"first": (5, 5), "frames": 3}, {"first": (759, 1018), "frames": 3}], portrait)
-        self.assertIn("unrotated, or X and Y swapped", w)
+
+LANDSCAPE = {"53": {"value": 0, "min": 0, "max": 1024}, "54": {"value": 0, "min": 0, "max": 768}}
+PORTRAIT = {"53": {"value": 0, "min": 0, "max": 768}, "54": {"value": 0, "min": 0, "max": 1024}}
+# Where the owner's stylus lands near each corner, as shares of the screen (x, y): a little inside each, unevenly.
+EXACT = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0))
+NOISY = ((0.04, 0.07), (0.93, 0.02), (0.97, 0.91))
+
+
+def corner_taps(mapping, axes, where=EXACT, frames=3):
+    """The three corner taps (top-left, top-right, bottom-right) as a panel lying as mapping says (cr.MAPPINGS' key)
+    reports them: each screen share put back on the raw axis it comes from, flipped where the sign is -1."""
+    rng = cr.touch_ranges(axes)
+    taps = []
+    for sx, sy in where:
+        share = [0.0, 0.0]
+        share[mapping[0]] = sx if mapping[1] > 0 else 1 - sx
+        share[mapping[2]] = sy if mapping[3] > 0 else 1 - sy
+        taps.append({"first": tuple(int(round(lo + v * (hi - lo))) for v, (lo, hi) in zip(share, rng)),
+                     "frames": frames})
+    return taps
+
+
+def ghost(x, y):
+    return {"first": (x, y), "frames": 1}
+
+
+class ThreeCorners(unittest.TestCase):
+    """C24's corner reading (I12): three taps, top-left, top-right, bottom-right (the owner's answer, 30 Nov 2026),
+    settle every one of the eight ways the panel can lie."""
+
+    WORDS = {
+        (0, 1, 1, 1): "unrotated, as expected: screen x from raw x, screen y from raw y",
+        (0, -1, 1, 1): "X flipped (mirrored left to right): screen x from raw x flipped, screen y from raw y",
+        (0, 1, 1, -1): "Y flipped (mirrored top to bottom): screen x from raw x, screen y from raw y flipped",
+        (0, -1, 1, -1): "turned 180 degrees (X and Y both flipped): screen x from raw x flipped, screen y from raw y "
+                        "flipped",
+        (1, 1, 0, 1): "X and Y swapped (mirrored across the top-left to bottom-right diagonal): screen x from raw y, "
+                      "screen y from raw x",
+        (1, -1, 0, -1): "X and Y swapped and both flipped (mirrored across the other diagonal): screen x from raw y "
+                        "flipped, screen y from raw x flipped",
+        (1, 1, 0, -1): "a quarter turn (the panel's axes turned anticlockwise from the screen's): screen x from raw "
+                       "y, screen y from raw x flipped",
+        (1, -1, 0, 1): "a quarter turn (the panel's axes turned clockwise from the screen's): screen x from raw y "
+                       "flipped, screen y from raw x",
+    }
+
+    def test_all_eight_mappings(self):
+        self.assertEqual(sorted(self.WORDS), sorted(cr.MAPPINGS))
+        for m, want in self.WORDS.items():
+            swapped = m[0] == 1
+            # A swapped panel's controller most likely gives portrait ranges; landscape ones are flagged.
+            for axes in (PORTRAIT, LANDSCAPE):
+                for where in (EXACT, NOISY):
+                    w = corners(corner_taps(m, axes, where), axes)
+                    self.assertIn(": " + want, w, (m, where))
+                    self.assertNotIn("unclear", w)
+                    self.assertNotIn("weren't all near", w, (m, where))
+                    self.assertNotIn("outside the ranges", w)
+                    portrait = axes is PORTRAIT
+                    self.assertEqual("as a swap makes them" in w, portrait and swapped, w)
+                    self.assertEqual("yet its ranges are" in w, portrait != swapped, w)
+
+    def test_where_each_tap_was(self):
+        w = corners(corner_taps((1, 1, 0, -1), PORTRAIT, NOISY), PORTRAIT)
+        self.assertTrue(w.startswith("top-left (714,41), top-right (753,952), bottom-right (69,993) of 768x1024: a "
+                                     "quarter turn"), w)
+
+    def test_ghosts_and_a_tap_again_are_left_out(self):
+        for m in cr.MAPPINGS:
+            axes = PORTRAIT if m[0] == 1 else LANDSCAPE
+            a, b, c = corner_taps(m, axes, NOISY)
+            # A ghost at the last place before each tap (I13), and the top-right tapped twice.
+            taps = [ghost(500, 400), a, ghost(*a["first"]), b, dict(b, first=(b["first"][0] + 5, b["first"][1] - 4)),
+                    ghost(*b["first"]), c]
+            w = corners(taps, axes)
+            self.assertIn(": " + self.WORDS[m], w, m)
+            self.assertNotIn("not used", w)
+        roles = cr.tap_roles(taps, axes)
+        self.assertEqual(roles, ["ghost", 0, "ghost", 1, "again", "ghost", 2])
+
+    def test_by_the_panels_own_rule(self):
+        # Under protocol B a ghost is told by time (Touches.real), not by frames.
+        taps = corner_taps((0, 1, 1, 1), LANDSCAPE, NOISY, frames=1)
+        taps.insert(1, {"first": (300, 300), "frames": 1})
+        real = lambda c: c["first"] != (300, 300)  # noqa: E731  the 10 ms one
+        self.assertIn("unrotated, as expected", corners(taps, LANDSCAPE, real, "20 ms"))
+        self.assertTrue(corners(taps, LANDSCAPE).startswith("no tap with a position that lasted two frames"))
+
+    def test_fewer_than_three(self):
+        a, b, c = corner_taps((0, 1, 1, 1), LANDSCAPE, NOISY)
+        self.assertEqual(corners([a, ghost(500, 400), b], LANDSCAPE, rule="20 ms"),
+                         "only 2 places tapped (taps that lasted 20 ms; the same place again counts once), at (41,54) "
+                         "(952,15): the corners weren't measured (three are needed: top-left, top-right, "
+                         "bottom-right, in that order)")
+        self.assertTrue(corners([a, a, a], LANDSCAPE).startswith("only 1 place tapped"))
+        # A contact that lasted three frames but had no position is no tap with a position.
+        self.assertEqual(cr.corner_words([ghost(1, 1), {"first": None, "frames": 3}], LANDSCAPE),
+                         ("no tap with a position that lasted two frames: the corners weren't measured (three are "
+                          "needed: top-left, top-right, bottom-right, in that order)", None))
+        self.assertEqual(corners([], {}), corners([], LANDSCAPE), "no ranges: I12's 1024x768")
+
+    def test_out_of_order(self):
+        a, b, c = corner_taps((0, 1, 1, 1), LANDSCAPE, NOISY)
+        # The old order (top-left, bottom-right) with the top-right last: the first move runs across the diagonal.
+        w = corners([a, c, b], LANDSCAPE)
+        self.assertIn("unclear: from the top-left tap to the top-right one, raw x moved 93% of its range and raw y "
+                      "84% (along an edge, only one of them should move): were they tapped top-left, top-right, "
+                      "bottom-right, in that order? Look at the numbers", w)
+        self.assertIn("unclear: from the top-right tap to the bottom-right one",
+                      corners([b, a, c], LANDSCAPE))
+        self.assertIn("unclear: both moves ran along raw x", corners([a, b, a], LANDSCAPE))
+        w = corners([c, a, b], PORTRAIT)
         self.assertIn("the controller's ranges are portrait (768x1024): X and Y are likely swapped", w)
-        w = cr.corner_words([{"first": (1015, 5), "frames": 3}, {"first": (5, 760), "frames": 3}], TOUCH_AXES)
-        self.assertIn("X flipped, or turned 90 degrees", w)
-        self.assertNotIn("portrait", w)
+        # The reverse order can't be told from a swap by the taps alone: only the ranges' shape gives it away.
+        w = corners([c, b, a], LANDSCAPE)
+        self.assertIn("X and Y swapped and both flipped", w)
+        self.assertIn("yet its ranges are landscape (1024x768): look at the numbers (taps that went down or up an edge "
+                      "first, such as top-left, bottom-left, bottom-right, read as a swap or a quarter turn)", w)
+
+    # The eight orders that run along two edges, as (screen x, y) shares, and what each reads as on an unrotated
+    # panel with landscape ranges.
+    ORDERS = {
+        "TL TR BR": ((0, 0), (1, 0), (1, 1)), "TR TL BL": ((1, 0), (0, 0), (0, 1)),
+        "BL BR TR": ((0, 1), (1, 1), (1, 0)), "BR BL TL": ((1, 1), (0, 1), (0, 0)),
+        "TL BL BR": ((0, 0), (0, 1), (1, 1)), "BL TL TR": ((0, 1), (0, 0), (1, 0)),
+        "TR BR BL": ((1, 0), (1, 1), (0, 1)), "BR TR TL": ((1, 1), (1, 0), (0, 0))}
+
+    def test_other_orders_along_two_edges(self):
+        """The known limit: a mirrored order on one panel is the right order on a mirrored panel, so the taps alone
+        can't tell them. Three wrong orders read as a flip or turned 180 degrees with no flag (only the live lines,
+        which name each tap by its place in the order, show them); the four that go down or up an edge first read as
+        a swap or a quarter turn, which landscape ranges flag."""
+        silent = {"TR TL BL": "X flipped", "BL BR TR": "Y flipped", "BR BL TL": "turned 180 degrees"}
+        for order, where in self.ORDERS.items():
+            w = corners(corner_taps((0, 1, 1, 1), LANDSCAPE, where), LANDSCAPE)
+            for flag in ("unclear", "weren't all near", "outside the ranges", "cover only"):
+                self.assertNotIn(flag, w, order)
+            if order == "TL TR BR":
+                self.assertIn("unrotated, as expected", w)
+                self.assertNotIn("yet", w)
+            elif order in silent:
+                self.assertIn(": " + silent[order], w, order)
+                self.assertNotIn("yet", w, "%s: a known limit, nothing can flag it" % order)
+            else:
+                self.assertTrue("swapped" in w or "a quarter turn" in w, (order, w))
+                self.assertIn("yet its ranges are landscape (1024x768): look at the numbers (taps that went down or "
+                              "up an edge first", w, order)
+
+    def test_square_ranges_flag_no_shape(self):
+        # Neither landscape nor portrait: a swap is read, and the ranges' shape says nothing for or against it.
+        square = {"53": {"value": 0, "min": 0, "max": 4096}, "54": {"value": 0, "min": 0, "max": 4096}}
+        for m in ((1, 1, 0, 1), (0, 1, 1, 1)):
+            w = corners(corner_taps(m, square, NOISY), square)
+            self.assertIn(": " + self.WORDS[m], w)
+            self.assertNotIn("yet its ranges are", w)
+            self.assertNotIn("as a swap makes them", w)
+        w = corners(corner_taps((0, 1, 1, 1), LANDSCAPE, self.ORDERS["TL BL BR"]), square)
+        self.assertIn("X and Y swapped", w)
+        self.assertNotIn("yet", w, "down the left edge first: square ranges can't show it")
+
+    def test_ranges_from_a_nonzero_min(self):
+        # Each share counts from its axis's min: 1000..2024 x 1000..1768, the taps in its corners.
+        offset = {"53": {"value": 0, "min": 1000, "max": 2024}, "54": {"value": 0, "min": 1000, "max": 1768}}
+        taps = [{"first": p, "frames": 3} for p in ((1010, 1010), (2014, 1010), (2014, 1758))]
+        self.assertEqual(cr.corner_words(taps, offset), (
+            "top-left (1010,1010), top-right (2014,1010), bottom-right (2014,1758) of 1000..2024 x 1000..1768",
+            "unrotated, as expected: screen x from raw x, screen y from raw y"))
+        taps[0] = {"first": (960, 1010), "frames": 3}  # below raw x's min
+        self.assertIn("; some taps fall outside the ranges EVIOCGABS gave: those ranges may not be this panel's",
+                      cr.corner_words(taps, offset)[0])
+
+    def test_a_tap_again_a_little_further_in(self):
+        # The top-left tapped again up to a quarter of the panel further in (as after a tap too short to count) is
+        # still the top-left: the next corner is half the panel away at least.
+        tl, tr, br = (41, 54), (952, 15), (993, 699)
+        for again in ((163, 61), (130, 61), (80, 60), (41, 140), (250, 100), (290, 230)):
+            taps = [{"first": p, "frames": 3} for p in (tl, again, tr, br)]
+            self.assertEqual(cr.tap_roles(taps, LANDSCAPE), [0, "again", 1, 2], again)
+            self.assertIn("unrotated, as expected", corners(taps, LANDSCAPE), again)
+        # One in the middle of the panel is not the same place: it breaks the set, and the words say so.
+        taps = [{"first": p, "frames": 3} for p in (tl, (470, 330), tr, br)]
+        self.assertEqual(cr.tap_roles(taps, LANDSCAPE), [0, 1, 2, "extra"])
+        self.assertIn("unclear", corners(taps, LANDSCAPE))
+
+    def test_ranges_larger_than_the_taps(self):
+        # Ranges of 0..4095 while the panel reports 0..1024 (mainline goodix's fallback): the corners still count
+        # as three (the same place is a quarter of I12's 1024 at most), the reading stands, and the words say the
+        # taps cover only part of the ranges, not that the order was wrong.
+        big = {"53": {"value": 0, "min": 0, "max": 4095}, "54": {"value": 0, "min": 0, "max": 4095}}
+        taps = [{"first": p, "frames": 3} for p in ((41, 54), (163, 61), (952, 15), (993, 699))]
+        self.assertEqual(cr.tap_roles(taps, big), [0, "again", 1, 2])
+        taps_words, panel = cr.corner_words(taps, big)
+        self.assertEqual(taps_words, "top-left (41,54), top-right (952,15), bottom-right (993,699) of 4095x4095")
+        self.assertEqual(panel, "unrotated, as expected: screen x from raw x, screen y from raw y; but the moves along "
+                                "the edges cover only 22% of raw x's range and 17% of raw y's range: the ranges "
+                                "EVIOCGABS gave may be larger than what the panel reports, or the taps weren't near "
+                                "the corners (look at the numbers)")
+        # Only raw x's range too large: the words name that one alone.
+        wide = {"53": {"value": 0, "min": 0, "max": 4095}, "54": {"value": 0, "min": 0, "max": 768}}
+        self.assertIn("unrotated, as expected: screen x from raw x, screen y from raw y; but the moves along the edges "
+                      "cover only 22% of raw x's range: the ranges EVIOCGABS gave", corners(taps, wide))
+        # A move that leads on neither axis is still unclear, however short.
+        w = corners([{"first": p, "frames": 3} for p in ((41, 54), (600, 500), (993, 699))], big)
+        self.assertIn("unclear: from the top-left tap to the top-right one", w)
+
+    def test_no_ranges_read(self):
+        # No EVIOCGABS ranges: I12's 1024x768 stands in, and the words say so rather than name EVIOCGABS.
+        taps_words, panel = cr.corner_words(corner_taps((0, 1, 1, 1), LANDSCAPE, NOISY), {})
+        self.assertEqual(taps_words, "top-left (41,54), top-right (952,15), bottom-right (993,699) of I12's 1024x768, "
+                                     "none read")
+        self.assertTrue(panel.startswith("unrotated, as expected"), panel)
+        taps = corner_taps((0, 1, 1, 1), LANDSCAPE, NOISY)
+        taps[2] = {"first": (1100, 800), "frames": 3}
+        taps_words = cr.corner_words(taps, {})[0]
+        self.assertIn("; some taps fall outside I12's 1024x768 (no ranges were read)", taps_words)
+        self.assertNotIn("EVIOCGABS", taps_words)
+
+    def test_far_from_the_corners_or_outside_the_ranges(self):
+        w = corners(corner_taps((0, 1, 1, 1), LANDSCAPE, ((0.3, 0.3), (0.95, 0.3), (0.95, 0.95))), LANDSCAPE)
+        self.assertIn("unrotated, as expected", w)
+        self.assertIn("; but the taps weren't all near those corners: look at the numbers", w)
+        # The RG DS tree's 640x480 (I12) against a panel that says 1024x768.
+        small = {"53": {"value": 0, "min": 0, "max": 640}, "54": {"value": 0, "min": 0, "max": 480}}
+        taps_words, panel = cr.corner_words(corner_taps((0, 1, 1, 1), LANDSCAPE, NOISY), small)
+        self.assertEqual(taps_words, "top-left (41,54), top-right (952,15), bottom-right (993,699) of 640x480; some "
+                                     "taps fall outside the ranges EVIOCGABS gave: those ranges may not be this "
+                                     "panel's")
+        self.assertTrue(panel.startswith("unrotated, as expected"), panel)
+
+    def test_taps_after_the_three(self):
+        taps = corner_taps((0, -1, 1, 1), LANDSCAPE, NOISY) + [{"first": (500, 400), "frames": 3}, ghost(9, 9),
+                                                               {"first": (20, 300), "frames": 4}]
+        taps_words, panel = cr.corner_words(taps, LANDSCAPE)
+        self.assertTrue(taps_words.endswith("of 1024x768; 2 more taps after them not used, the first at (500,400)"),
+                        taps_words)
+        self.assertEqual(panel, "X flipped (mirrored left to right): screen x from raw x flipped, screen y from raw y")
+        # However many more come, the line names only the first.
+        many = taps + [{"first": (300 + i, 300), "frames": 3} for i in range(20)]
+        self.assertTrue(cr.corner_words(many, LANDSCAPE)[0].endswith("22 more taps after them not used, the first "
+                                                                     "at (500,400)"))
+
+    def test_live_words(self):
+        taps = [ghost(500, 400)] + corner_taps((0, 1, 1, 1), LANDSCAPE, NOISY)
+        taps.insert(2, dict(taps[1]))
+        taps += [{"first": None, "frames": 3}, {"first": (500, 400), "frames": 3}]
+        roles = cr.tap_roles(taps, LANDSCAPE)
+        self.assertEqual([cr.role_words(roles, i, "two frames") for i in range(len(taps))], [
+            "under two frames: one of I13's short contacts, not a tap",
+            "the top-left tap; next, TOP-RIGHT",
+            "the same place again: still the top-left tap",
+            "the top-right tap; next, BOTTOM-RIGHT",
+            "the bottom-right tap: that's all three (Enter here ends it sooner)",
+            "no position came: not counted",
+            "after the three corners: not used"])
 
 
 class WordsMore(unittest.TestCase):
@@ -2594,9 +2883,106 @@ class WordsMore(unittest.TestCase):
     def test_wake_words(self):
         for err in ("ssh: connect to host 10.1.2.3 port 22: Connection timed out", "",
                     "ssh: no answer within 200 s (timed out)"):
-            self.assertIn("close it for a moment and open it again", rl.why_ssh_failed("root@10.1.2.3", 255, err))
-        self.assertIn(rl.WAKE, cr.AUTOLOCK)
-        self.assertIn("then type y and Enter here. Just Enter skips it", cr.AUTOLOCK)
+            w = rl.why_ssh_failed("root@10.1.2.3", 255, err)
+            self.assertIn("To wake it: Open the lid; if it is open already, close it for a moment and open it again", w)
+            self.assertIn("To wake it: %s Then " % rl.WAKE, w)
+        # The lid first; then the Wi-Fi, as an awake DS+ off it doesn't answer either and the holding probe may leave
+        # its screens dark; a short Power press only after both, and never while it is awake (the owner's answer, 30
+        # Nov 2026).
+        self.assertLess(rl.WAKE.index("lid"), rl.WAKE.index("Wi-Fi"))
+        self.assertLess(rl.WAKE.index("Wi-Fi"), rl.WAKE.index("Power"))
+        self.assertIn("Give its Wi-Fi a minute to come back, and check the DS+ is on your Wi-Fi. Only if it still "
+                      "doesn't answer this PC after that, and its screens stay dark, press Power once, briefly: the "
+                      "last resort.", rl.WAKE)
+        self.assertTrue(rl.WAKE.endswith("While the DS+ is awake, never press Power: it puts it to sleep."))
+        # Where another address may be why, the router's list comes before any wake (the lid sleeps an awake DS+).
+        w = rl.why_ssh_failed("root@10.1.2.3", 255, "ssh: connect to host 10.1.2.3 port 22: Connection timed out")
+        self.assertIn("or at another address. First look in your router's list of devices: if the DS+ is there at "
+                      "another address, run again with that one. If not, it may be asleep. To wake it: %s Then try "
+                      "again." % rl.WAKE, w)
+        self.assertNotIn("Then check it is on your Wi-Fi", w, "WAKE says it, before the last resort")
+        self.assertLess(w.index("router's list"), w.index("Power"))
+        # The idle prompt gives no wake words: waking it then would be measured as Auto Lock's doing.
+        idle = cr.AUTOLOCK_IDLE % ("1 min", "12:00")
+        self.assertIn("It may lock or sleep, and its screens may go dark: don't touch it, not even to wake it. Then "
+                      "type y and Enter here: I ask the DS+ then, and if it doesn't answer I say how to wake it. Just "
+                      "Enter skips it.", idle)
+        self.assertNotIn("Power", idle)
+        self.assertNotIn("lid", idle)
+        self.assertIn("Just Enter skips it", cr.AUTOLOCK_ASK)
+
+    def test_a_silent_program_gives_the_wake_words(self):
+        with tempfile.TemporaryDirectory() as out:
+            h = cr.Hands("signals", None, out, keys=False)
+            h.next = lambda timeout: ("timeout", None)
+            with self.assertRaises(cr.Abort) as e:
+                h.state()
+        self.assertEqual(str(e.exception), "FAILED: the DS+ said nothing for 60 s: the link dropped, or the DS+ is "
+                                           "asleep. To wake it: %s Then run the step again." % rl.WAKE)
+
+    def test_lid_fetch_gives_up_with_the_wake_words(self):
+        clock = Ticks()
+        fake_time = argparse.Namespace(monotonic=clock, sleep=lambda s: setattr(clock, "now", clock.now + s))
+        h = argparse.Namespace(local=True, extra=[], host=None, tell=lambda line: None)
+
+        def no_answer(*a, **k):
+            raise dl.Failed("ssh to the DS+ failed (exit 255) without a word")
+
+        with mock.patch.object(cr, "time", fake_time), mock.patch.object(rl, "run_local", no_answer):
+            with self.assertRaises(cr.Abort) as e:
+                cr.fetch_lid(h, clock.now)
+        # A Power press to wake it may land among the lid's keys: only the owner can say it was theirs.
+        self.assertIn("didn't answer within 90 s: asleep, or off the Wi-Fi. To wake it: %s If it came to a Power "
+                      "press, tell Claude: the capture may show it among the lid's keys. What the capture saw" %
+                      rl.WAKE, str(e.exception))
+
+    # A never-Power, in any of the ways the words put it: never (press) Power, Power is/stays never, Power: never, not
+    # Power, do not / don't press Power. (?<!/) keeps /sys/power out.
+    NEVER_POWER = re.compile(r"(?i)\bnever\W+(?:press\W+)?power\b|\bpower\W+(?:is|stays)\W+never\b|\bnot\W+power\b|"
+                             r"(?<!/)\bpower\W+never\b|\b(?:do\W+not|don't)\W+press\W+power\b")
+
+    def never_power_without_awake(self, text):
+        text = re.sub(r"\s+", " ", text)
+        found = list(self.NEVER_POWER.finditer(text))
+        bad = [text[max(0, m.start() - 40):m.end() + 60] for m in found]
+        return found, [n for n in bad if not ("awake" in n or "puts the DS+ to sleep" in n)]
+
+    def test_power_is_never_pressed_while_awake(self):
+        """Every never-Power, in the tools' words, the runbook and the research, says while awake, so none
+        contradicts the wake advice's last resort (the owner's answer, 30 Nov 2026)."""
+        for name in ("check_rgds.py", "rgdslib.py", os.path.join("..", "..", "docs", "rgds-ds0.md"),
+                     os.path.join("..", "..", "docs", "rgdsplus-research.md")):
+            with open(os.path.join(HERE, name)) as f:
+                text = f.read()
+            found, bad = self.never_power_without_awake(text)
+            self.assertTrue(found, name)
+            self.assertEqual(bad, [], name)
+        with open(os.path.join(HERE, "..", "..", "docs", "rgds-ds0.md")) as f:
+            runbook = f.read()
+        self.assertIn("(Power: never while awake;", runbook, "the table's row")
+        # The scan sees the other ways of putting it, so a never-Power without "awake" can't come back unseen.
+        for weak in ("(Power: never; a sleep: 3a, lid)", "**Do not press Power**: it sleeps it",
+                     "Don't press Power.", "Power stays never pressed."):
+            self.assertEqual(len(self.never_power_without_awake(weak)[1]), 1, weak)
+        self.assertEqual(self.never_power_without_awake("the counters (/sys/power (never wakeup_count")[0], [])
+
+    def test_auto_lock_times(self):
+        for text, secs in (("30s", 30), ("30 s", 30), ("45 seconds", 45), ("90 sec", 90), ("1m", 60),
+                           ("1 min", 60), ("2 minutes", 120), ("1.5 min", 90), ("1,5m", 90), (" 1 MIN. ", 60),
+                           ("10 mins", 600)):
+            self.assertEqual(cr.autolock_secs(text), secs, text)
+        for text in ("", "30", "soon", "0s", "0.5 s", "0 min", "1h", "y", "m", "1m30s", "-1m", "never"):
+            self.assertIsNone(cr.autolock_secs(text), text)
+        # Whole seconds, rounded up, so a time the idle fell short of never reads as the idle's (span_words cuts
+        # down); 4.1 min is 246 s, not the float's 245.99999999999997.
+        for text, secs in (("90.5s", 91), ("4.1 min", 246), ("1.5 s", 2), ("2.25 min", 135)):
+            self.assertEqual(cr.autolock_secs(text), secs, text)
+            self.assertIsInstance(cr.autolock_secs(text), int)
+        # The idle's end, rounded up to a whole minute: a panel clock shows only hours and minutes.
+        self.assertEqual([cr.idle_end(1200, x) for x in (30, 58, 59, 60, 119)], [1260, 1260, 1260, 1320, 1320])
+        self.assertEqual(cr.idle_end(1230, 60) - 1230, 90)
+        self.assertEqual([cr.span_words(x) for x in (30, 60, 90, 600, 59.9, 75.2)],
+                         ["30 s", "1 min", "1 min 30 s", "10 min", "59 s", "1 min 15 s"])
 
     def test_signals_step_needs_the_probe(self):
         self.assertTrue(cr.HANDS["signals"].endswith("needs the probe holding"))
@@ -2610,20 +2996,161 @@ class FlowsMore(Base):
         self.root = os.path.realpath(self.root)
         self.t = build_ds_plus(self.root)
 
+    # The signals step's answers before the Auto Lock round: Enter to start, then Enter after each of the three keys.
+    BEFORE = ["", "", "", ""]
+
     def test_auto_lock_enter_skips(self):
         self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
-        code, summary, printed = run_flow(self, "signals", ["", "", "", "", ""])
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + [""])
         self.assertEqual(code, 0, summary)
+        self.assertIn(cr.AUTOLOCK_ASK, printed)
         self.assertIn("C16 Auto Lock: skipped (not measured)", summary)
         self.assertNotIn("Auto Lock idle", summary)
+        self.assertNotIn("Now leave the DS+ untouched", printed, "no time, no idle")
+        self.assertNotIn(cr.AUTOLOCK_BACK, printed, "Auto Lock wasn't set: nothing to set back")
 
-    def test_auto_lock_y_measures_and_says_the_idle(self):
+    def test_auto_lock_y_measures_and_says_both_times(self):
         self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
-        code, summary, printed = run_flow(self, "signals", ["", "", "", "", "y"])
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["1m", ("y", 75)])
         self.assertEqual(code, 0, summary)
-        self.assertRegex(summary, r"C16 I17 I21 Auto Lock idle \(\d+ s untouched, by this PC's clock\): the probe "
-                                  r"is still running")
-        self.assertIn("Set Auto Lock back in Settings once the menu is back", printed)
+        # The end: Auto Lock's time and a second past the prompt, rounded up to a whole minute (20 s past one, plus
+        # 61 s, is 1 min 40 s later), as a panel clock shows it.
+        until = time.strftime("%H:%M", time.localtime(WALL + 100))
+        self.assertEqual(cr.idle_end(WALL, 60), WALL + 100)
+        self.assertIn("Now leave the DS+ untouched for more than 1 min: until this PC's clock shows %s, or later. It "
+                      "may lock or sleep, and its screens may go dark: don't touch it, not even to wake it." % until,
+                      printed)
+        self.assertNotIn("To wake it", printed, "no wake words while the DS+ answers")
+        self.assertIn("C16 I17 I21 Auto Lock idle (1 min 15 s untouched, by this PC's clock; Auto Lock set to 1 "
+                      "min): the probe is still running; new signals: none", summary)
+        self.assertIn(cr.AUTOLOCK_BACK, printed)
+
+    def test_auto_lock_too_short_is_not_measured(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["2 min", ("y", 100)])
+        self.assertEqual(code, 0, summary)
+        self.assertIn("C16 Auto Lock: not measured, too short: the DS+ was left untouched 1 min 40 s by this PC's "
+                      "clock, and Auto Lock is set to 2 min; to measure it, run the step again (Menu, Return and "
+                      "Menu+Start come first)", summary)
+        self.assertNotIn("Auto Lock idle", summary)
+        self.assertIn(cr.AUTOLOCK_BACK, printed)
+
+    def test_auto_lock_just_long_enough(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["1.5 minutes", ("y", 90)])
+        self.assertIn("C16 I17 I21 Auto Lock idle (1 min 30 s untouched, by this PC's clock; Auto Lock set to 1 min "
+                      "30 s)", summary)
+        # Just short of it is too short, however it rounds.
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["1m", ("y", 59.9)])
+        self.assertIn("C16 Auto Lock: not measured, too short: the DS+ was left untouched 59 s by this PC's clock, "
+                      "and Auto Lock is set to 1 min", summary)
+        # A fraction of a second is rounded up, so the two times the line names always differ.
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["90.5s", ("y", 90.2)])
+        self.assertIn("C16 Auto Lock: not measured, too short: the DS+ was left untouched 1 min 30 s by this PC's "
+                      "clock, and Auto Lock is set to 1 min 31 s", summary)
+
+    def test_auto_lock_a_bad_answer_is_asked_again(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["soon", "30", "y", "30 s", ("y", 40)])
+        self.assertEqual(code, 0, summary)
+        for bad in ("soon", "30", "y"):
+            self.assertIn("I can't read '%s' as a time. Type a number and a unit, s for seconds or m for minutes "
+                          "(such as 30s, 1m or 2 min), and Enter; or just Enter to skip it." % bad, printed)
+        self.assertIn("Auto Lock idle (40 s untouched, by this PC's clock; Auto Lock set to 30 s)", summary)
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["never", ""])
+        self.assertIn("C16 Auto Lock: skipped (not measured)", summary)
+
+    def test_auto_lock_enter_at_the_idle_skips(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["1m", ("", 75)])
+        self.assertEqual(code, 0, summary)
+        self.assertIn("C16 Auto Lock: skipped (not measured; set to 1 min)", summary)
+        self.assertNotIn("Auto Lock idle", summary)
+        self.assertIn(cr.AUTOLOCK_BACK, printed, "it was set: set it back")
+
+    def test_auto_lock_link_dropped(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        ask = cr.ask_check
+
+        def dropped(h, label):
+            if label == "after idle":
+                raise cr.Abort("FAILED: ssh to the DS+ failed (exit 255) without a word")
+            return ask(h, label)
+
+        with mock.patch.object(cr, "ask_check", dropped):
+            code, summary, printed = run_flow(self, "signals", self.BEFORE + ["1m", ("y", 70)])
+        self.assertIn("C16 Auto Lock: the link dropped during the idle of 1 min 10 s (Auto Lock set to 1 min; the DS+ "
+                      "may have slept: ssh to the DS+ failed (exit 255) without a word). To wake it: %s Then run make "
+                      "device-check-rgds RGDS=root@<address>: its C16 line shows" % rl.WAKE, summary)
+        self.assertIn(cr.AUTOLOCK_BACK, printed)
+
+    @staticmethod
+    def drop(wait=0):
+        """An answer that ends the session while its prompt waits, as ssh's keepalives do once Auto Lock has slept
+        the DS+ (about 40 s): the real Hands.key then sees the end."""
+        def answer(h, prompt):
+            h.clock.now += wait
+            h.sess.p.kill()
+            return cr.Hands.key(h, prompt)
+        return answer
+
+    def test_auto_lock_link_dropped_at_the_idle_prompt(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["1m", self.drop(50)])
+        self.assertEqual(code, 0, summary)
+        self.assertIn("C16 Auto Lock: the link dropped during the idle, 50 s into it (Auto Lock set to 1 min; the DS+ "
+                      "may have slept: the DS+ program ended without a result (exit -9): no message). To wake it: %s "
+                      "Then run make device-check-rgds RGDS=root@<address>: its C16 line shows whether the probe lived "
+                      "and what it got." % rl.WAKE, summary)
+        self.assertIn(cr.AUTOLOCK_BACK, printed)
+        self.assertNotIn("FAILED", summary, "the round's own line, not the step's failure")
+        self.assertTrue(summary.endswith("C16 I19 Power: not asked for (it sleeps the DS+; hands lid measures what a "
+                                         "sleep does to an app)"), summary)
+
+    def test_auto_lock_link_dropped_before_the_idle(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + [self.drop()])
+        self.assertEqual(code, 0, summary)
+        self.assertIn("C16 Auto Lock: the link dropped before the idle started (the DS+ may have slept: the DS+ "
+                      "program ended without a result (exit -9): no message). To wake it: %s Then run make "
+                      "device-check-rgds" % rl.WAKE, summary)
+        self.assertIn(cr.AUTOLOCK_BACK_IF, printed, "no time was given: set it back only if it was set")
+        self.assertIn("C16 I19 Power: not asked for", summary)
+
+    def test_auto_lock_no_answer_is_no_drop(self):
+        # Hands.key's own time limit is no dropped link: the step stops with it, as at every other prompt.
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+
+        def silent(h, prompt):
+            raise cr.Abort("no answer in 3600 s: stopped")
+
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["1m", silent])
+        self.assertIn("no answer in 3600 s: stopped", summary)
+        self.assertNotIn("link dropped", summary)
+
+    def test_auto_lock_longer_than_the_probe_has(self):
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))  # about 14 of its 15 minutes left
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["15m"])
+        self.assertEqual(code, 0, summary)
+        self.assertRegex(summary, r"C16 Auto Lock: not measured \(set to 15 min, and the probe has about 1[34] "
+                                  r"minutes left: it would end by itself before the idle does\)")
+        self.assertNotIn("Now leave the DS+ untouched", printed)
+
+    def test_auto_lock_needs_its_idle_and_30_s_more(self):
+        # About 300 s left. 250 s ends 280 s after the prompt (rounded up to the minute: WALL is 20 s past one), and
+        # 280 + 30 > 300: not measured, though 250 s alone, or 280 s alone, would fit.
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 600))
+        self.assertEqual(cr.idle_end(WALL, 250) - WALL, 280)
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["250s"])
+        self.assertEqual(code, 0, summary)
+        self.assertRegex(summary, r"C16 Auto Lock: not measured \(set to 4 min 10 s, and the probe has about [45] "
+                                  r"minutes left: it would end by itself before the idle does\)")  # 300 s, or 299
+        self.assertNotIn("Now leave the DS+ untouched", printed)
+        # 200 s ends 220 s after it, and 220 + 30 fits: measured.
+        self.assertEqual(cr.idle_end(WALL, 200) - WALL, 220)
+        code, summary, printed = run_flow(self, "signals", self.BEFORE + ["200s", ("y", 221)])
+        self.assertIn("C16 I17 I21 Auto Lock idle (3 min 41 s untouched, by this PC's clock; Auto Lock set to 3 min "
+                      "20 s): the probe is still running", summary)
 
     def test_signals_ignored_when_the_probe_started(self):
         self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60).replace(
@@ -2673,6 +3200,83 @@ class FlowsMore(Base):
         self.assertIn("C19 C16 the probe at the end: ENDED, with no stop line of its own (killed, or the DS+ "
                       "restarted) (Menu and Return not pressed: nothing about I17)", summary)
         self.assertNotIn("hands signals tells", summary, "neither key was pressed")
+
+
+def frame_bytes(frames, t0=1764410400.0):
+    """Event bytes for /dev/input/eventN from frames at the given times, [(t, [(type, code, value), ...])], each
+    ended by SYN_REPORT (as timed() feeds Touches)."""
+    out = b""
+    for t, evs in frames:
+        for y, c, v in list(evs) + [SYN]:
+            u = t0 + t
+            out += struct.pack("<qqHHi", int(u), int(round((u % 1) * 1e6)), y, c, v)
+    return out
+
+
+class TouchFlow(Base):
+    """The whole touch step on the fake DS+: three corners, a ghost and a tap after them, each named as it comes."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = os.path.realpath(self.root)
+        self.t = build_ds_plus(self.root)
+        self.t.write(rl.PROBE_OUT, hold_out(int(time.time()) - 60))
+        for code, a in TOUCH_AXES.items():
+            self.t.write("/.fake-run/absinfo/event1-%s" % code, "%d %d %d 0 0 0\n" % (a["value"], a["min"], a["max"]))
+
+    def run_taps(self, frames):
+        os.remove(self.root + "/dev/input/event1")
+        self.t.write("/dev/input/event1", frame_bytes(frames))
+        h = scripted("touch", self.root, self.out, ["", ""])
+        nxt = h.next
+
+        def next_(timeout):
+            kind, v = nxt(timeout)
+            if kind == "dev" and v.get("eof"):  # every tap read: Enter, as the owner may press to end it sooner
+                h.pending.append(("key", ""))
+            return kind, v
+
+        h.next = next_
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = cr.do_hands(argparse.Namespace(step="touch", host=None), h=h)
+        return code, "\n".join(h.summary), buf.getvalue()
+
+    def test_three_corners_a_ghost_and_one_more(self):
+        tap = StillTaps.b_tap
+        code, summary, printed = self.run_taps(
+            tap(1.0, 12, 9, 5, 1.15) + tap(1.5, 14, 10, 6, 1.51) + tap(2.0, 1012, 11, 7, 2.15) +
+            tap(3.0, 1010, 760, 8, 3.15) + tap(4.0, 500, 400, 9, 4.15))
+        self.assertEqual(code, 0, summary)
+        self.assertIn("TOP-LEFT, then TOP-RIGHT, then BOTTOM-RIGHT (along the top edge, then down the right one)",
+                      printed)
+        # The live lines are the owner's only check on the order (corner_words' limit): the prompt says so.
+        self.assertIn("Each tap shows here as it comes, with the corner it counts as: if one names a corner you didn't "
+                      "tap, press Enter and run the step again.", printed)
+        for line in ("  contact 1: down at (12,9), 1 frame, 150 ms: the top-left tap; next, TOP-RIGHT",
+                     "  contact 2: down at (14,10), 1 frame, 10 ms: under 20 ms: one of I13's short contacts, not a "
+                     "tap",
+                     "  contact 3: down at (1012,11), 1 frame, 150 ms: the top-right tap; next, BOTTOM-RIGHT",
+                     "  contact 4: down at (1010,760), 1 frame, 150 ms: the bottom-right tap: that's all three (Enter "
+                     "here ends it sooner)",
+                     "  contact 5: down at (500,400), 1 frame, 150 ms: after the three corners: not used"):
+            self.assertIn(line + "\n", printed)
+        # The taps on one line, the panel's reading on the next.
+        self.assertIn("C24 I12 corners: top-left (12,9), top-right (1012,11), bottom-right (1010,760) of 1024x768; 1 "
+                      "more tap after them not used, at (500,400)\nC24 I12 the panel: unrotated, as expected: screen "
+                      "x from raw x, screen y from raw y\n", summary + "\n")
+        self.assertIn("C24 I13 short contacts (down for under 20 ms", summary)
+        self.assertIn("1, at (14,10) 10 ms", summary)
+        self.assertIn("C24 I14 tpctrl: was 1, 0 for the step, put back to 1 and reads 1: ok", summary)
+
+    def test_a_quarter_turn(self):
+        tap = StillTaps.b_tap  # the panel's x runs up the screen, its y along it: x from raw y, y from raw x flipped
+        code, summary, printed = self.run_taps(tap(1.0, 1000, 20, 5, 1.2) + tap(2.0, 1010, 750, 6, 2.2) +
+                                               tap(3.0, 15, 760, 7, 3.2))
+        self.assertIn("C24 I12 corners: top-left (1000,20), top-right (1010,750), bottom-right (15,760) of 1024x768\n"
+                      "C24 I12 the panel: a quarter turn (the panel's axes turned anticlockwise from the screen's): "
+                      "screen x from raw y, screen y from raw x flipped; yet its ranges are landscape (1024x768)",
+                      summary)
 
 
 class TouchSaved(Base):

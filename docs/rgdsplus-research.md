@@ -925,13 +925,18 @@ optional listing, which connects without drawing.
   } > "$out" 2>&1
   ```
 
-- **C16** (owner present; writes a log) Whether anything signals or kills an app (I17, I21): a script like C15 that
-  sets `trap 'echo "$(date +%s) TERM" >> "$(dirname "$0")/sig.txt"' TERM` (and the same for HUP and INT) and
-  sleeps; press Menu, Menu + Start, Return and power, and leave it idle past Auto Lock's shortest time. A shell can't
-  trap a signal it was started with ignored, and a non-interactive sh starts `app &` with INT and QUIT ignored, so a
-  script can miss an INT that meshflash would get (Go's signal.Notify takes an ignored signal back): DS-0's probe
-  records which signals it started with ignored, and its summary says when INT can't show (DS-0's second review, a
-  desk check, 30 Nov 2026).
+- **C16** (owner present; writes a log) Whether anything signals or kills an app (I17, I21): a script like C15 that sets
+  `trap 'echo "$(date +%s) TERM" >> "$(dirname "$0")/sig.txt"' TERM` (and the same for HUP and INT) and sleeps; press
+  Menu, Menu + Start and Return, and leave it idle past Auto Lock's time. Power is never pressed while the DS+ is awake
+  (it sleeps it, and C20 and C38's lid step measures what a sleep does); it is pressed briefly only to wake a DS+ still
+  asleep after the lid, as the last resort (the owner's answer, 30 Nov 2026). DS-0's step asks the time Auto Lock is
+  set to, as a number and a unit (H13 names the setting, not its choices), and an idle shorter than that, by the PC's
+  clock, is "not measured" (the owner's answer, 30 Nov 2026). Through the idle the DS+ is left alone, even with its
+  screens dark: waking it then (the lid is itself a sleep) would be measured as Auto Lock's doing, so the step asks the
+  DS+ after it and gives the wake words only when no answer comes. A shell can't trap a signal it was started with
+  ignored, and a non-interactive sh starts `app &` with INT and QUIT ignored, so a script can miss an INT that meshflash
+  would get (Go's signal.Notify takes an ignored signal back): DS-0's probe records which signals it started with
+  ignored, and its summary says when INT can't show (DS-0's second review, a desk check, 30 Nov 2026).
 
 ### 7.5 Input
 
@@ -973,13 +978,23 @@ optional listing, which connects without drawing.
 - **C23** (owner present) Whether Buttons Custom changes evdev codes (I22): change one mapping, run C19 for that
   button, change it back.
 - **C24** (owner present; writes `tpctrl` and puts it back) Touch ranges and protocol (I12, I13): the header of
-  `timeout 1 evtest <touch event>` (ABS_MT_POSITION_X/Y ranges, ABS_MT_SLOT or not). Then, with `tpctrl` at 0
-  (save it, `echo 0 > /sys/class/anbernic_misc/tpctrl`, put it back after), touch the bottom panel's top-left and
-  bottom-right corners with the stylus during
-  `timeout 15 evtest <touch event> | grep -E 'POSITION|TRACKING|SLOT|BTN_TOUCH|SYN_MT'`. Expect about (0,0) and
-  (1023,767) if unrotated. Repeat with Swap Screens on. Two taps on one diagonal can't tell unrotated from X and Y
-  swapped, nor a flip from a quarter turn: DS-0's step names the pair that remains, and a third tap (top-right) would
-  settle it (DS-0's second review, a desk check, 30 Nov 2026).
+  `timeout 1 evtest <touch event>` (ABS_MT_POSITION_X/Y ranges, ABS_MT_SLOT or not). Then, with `tpctrl` at 0 (save it,
+  `echo 0 > /sys/class/anbernic_misc/tpctrl`, put it back after), touch the bottom panel's top-left, top-right and
+  bottom-right corners with the stylus, in that order, during
+  `timeout 15 evtest <touch event> | grep -E 'POSITION|TRACKING|SLOT|BTN_TOUCH|SYN_MT'`. Expect about (0,0), (1023,0)
+  and (1023,767) if unrotated. Repeat with Swap Screens on. Two taps on one diagonal can't tell unrotated from X and Y
+  swapped, nor a flip from a quarter turn (DS-0's second review, a desk check, 30 Nov 2026), so DS-0's step takes three,
+  in that order (the owner's answer, 30 Nov 2026): the move from top-left to top-right runs along the screen's x and the
+  one from top-right to bottom-right along its y, so each shows which raw axis it is and which way it runs. The step
+  names which of the eight ways the panel lies (unrotated, X flipped, Y flipped, turned 180 degrees, X and Y swapped,
+  swapped across the other diagonal, or a quarter turn either way) and each screen axis's source. A flipped axis runs
+  the other way: the screen's coordinate counts down from that raw axis's max (max - raw), an unflipped one up from its
+  min (raw - min), each scaled from the raw axis's own range (min..max, EVIOCGABS) to the screen's 1024 or 768. Taps in
+  another order along two edges read as another of the eight, as a mirrored order on one panel is the right order on a
+  mirrored panel: the four that go down or up an edge first read as a swap or a quarter turn, which the step flags
+  against landscape ranges (the panel is 1024x768 landscape, D3); the three that go along the top or bottom edge from
+  another corner read as a flip or turned 180 degrees, and only the step's live lines, which name each tap by its
+  place in the order, show them.
 
 ### 7.6 Files, SSH and the network
 

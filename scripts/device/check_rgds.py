@@ -86,6 +86,7 @@ import argparse
 import collections
 import hashlib
 import json
+import math
 import os
 import queue
 import re
@@ -1870,8 +1871,8 @@ def probe_words(r, data):
     t = r.get("tmp") or {}
     if t and not t.get("memory"):
         lines.append(tmp_line(t, command=False))
-    lines.append("If Auto Lock is at its shortest for step 4's idle round and that round is done, set it back in "
-                 "Settings once the menu is back.")
+    lines.append("If you set Auto Lock for step 4's idle round and that round is done, set it back in Settings once "
+                 "the menu is back.")
     return True, lines
 
 
@@ -2614,6 +2615,8 @@ class Hands:
         self.last_result = None  # the device program's result, once it came
         self.after = None
         self.done = False  # finish() has ended the program: its end is no failure
+        self.clock = time.monotonic  # the Auto Lock round's idle, by this PC's clock (the tests' runs in virtual time)
+        self.wall = time.time  # the time of day its prompt names (the tests' a fixed one)
         if keys:
             threading.Thread(target=self._keys, daemon=True).start()
 
@@ -2732,7 +2735,8 @@ class Hands:
             if kind == "eof":
                 raise Abort("FAILED: " + self.ended())
             if kind == "timeout":
-                raise Abort("FAILED: the DS+ said nothing for 60 s: the link, or the DS+ asleep (open the lid)")
+                raise Abort("FAILED: the DS+ said nothing for 60 s: the link dropped, or the DS+ is asleep. To wake "
+                            "it: %s Then run the step again." % rl.WAKE)
 
     def go(self, prompt):
         # The DS+ program waits rl.GO_WAIT for go; this prompt gives up a minute sooner, so it is this side that
@@ -2903,7 +2907,8 @@ def settled(evs, devs):
 
 BUTTON_SECS = 15
 SETTLE_MIN, SETTLE_MAX = 0.3, 2.5  # s after the press: its release, and the stick's other axes, come in this time
-# (label, what the owner reads, the check and facts it settles). Never Power: it sleeps the DS+. Menu and Return
+# (label, what the owner reads, the check and facts it settles). Never Power while the DS+ is awake: it sleeps it.
+# It is pressed briefly only to wake a DS+ still asleep after the lid, as the last resort (rl.WAKE). Menu and Return
 # come last: they may end an Apps program (I17, which hands signals measures), and with the menu back the presses
 # after them would move it.
 BUTTON_PROMPTS = (
@@ -2919,7 +2924,7 @@ BUTTON_PROMPTS = (
     # C19's "second ADC key" (I7): a key nobody has named yet, if the DS+ has one. Menu and Return are named here,
     # though asked next: they may end the probe.
     ("another button", "any other button you can find, but not Menu (the RG button) or Return (they come next), and "
-                       "never Power", "I7"),
+                       "not Power (it puts the DS+ to sleep)", "I7"),
     ("Menu", "Menu (the RG button)", "I3"), ("Return", "Return", "I7"))
 # What the research says each sends: (type, code[, sign]). I2 by the printed letter; I3, I7 likely; I5 confirmed.
 BUTTON_EXPECT = {
@@ -3083,7 +3088,8 @@ def hands_buttons(h):
         if h.key("The menu (dmenu.bin) is running, so each press would also move it. Type y and Enter to go on "
                  "anyway, or Enter to stop here.").strip().lower() != "y":
             raise Abort("Stopped: the menu was running.", 2)
-    h.go("Press Enter here to start. Then press each button I name on the DS+, once. Never Power: it sleeps the DS+.")
+    h.go("Press Enter here to start. Then press each button I name on the DS+, once. Never Power while the DS+ is "
+         "awake: it puts it to sleep.")
     devs = {}
     h.ready(devs)
     for ev, d in sorted(devs.items()):
@@ -3318,37 +3324,200 @@ class Touches:
         return "not seen (no contact came; %s)" % caps
 
 
-def corner_words(contacts, axes, real=None, rule="two frames"):
-    """Where the first and last real taps were, and what that says about the panel's axes (I12). real(contact)
-    tells a tap from a ghost (Touches.real; by default two frames down). Two taps on one diagonal (top-left, then
-    bottom-right) tell a flip or a turn, but not X and Y swapped: those points stay where they are."""
-    taps = [c for c in contacts if c["first"] and (real(c) if real else c["frames"] >= 2)]
-    if len(taps) < 2:
-        return "fewer than two taps that lasted %s (%d): the corners weren't measured" % (rule, len(taps))
-    a, b = taps[0]["first"], taps[-1]["first"]
+# The order the owner taps the bottom panel's corners (C24, I12; the owner's answer, 30 Nov 2026): along the top
+# edge, then down the right one. Each move then runs along one of the screen's axes: the first shows which raw axis
+# runs along the screen's x and which way, the second the same for y. That settles all eight ways the panel can lie
+# (MAPPINGS), which two taps on one diagonal couldn't: a swap leaves both where they were, and a flip and a quarter
+# turn put them at the same pair of corners.
+CORNERS = ("top-left", "top-right", "bottom-right")
+# Shares of an axis's range: a move along an edge changes one raw axis by MOVE_MIN or more and the other by
+# MOVE_CROSS at most; a tap lands within NEAR_CORNER of its corner. A tap within SAME_PLACE of the corner before it,
+# on both axes, is that corner tapped again, as when a tap seemed not to register: as wide as NEAR_CORNER, as two
+# taps both at one corner by that test are one corner, and the next corner is MOVE_MIN away on one axis at least.
+# For SAME_PLACE alone each range counts as PANEL_SPAN (I12's 1024) at most, so ranges far larger than what the
+# panel reports (mainline goodix falls back to 4096) don't make the next corner the same place again.
+MOVE_MIN, MOVE_CROSS, NEAR_CORNER, SAME_PLACE, PANEL_SPAN = 0.5, 0.25, 0.25, 0.25, 1024
+# A move under MOVE_MIN still runs along an edge when one raw axis moved LEAD times the other or more: the taps
+# then cover only part of the ranges, which may be larger than what the panel reports (said with the reading).
+LEAD = 3
+# (the raw axis along the screen's x, 0 for raw x or 1 for raw y; its sign; the raw axis along y; its sign) -> its
+# name. A sign of -1 is a flipped axis: the screen's coordinate grows as the raw one shrinks, so it counts down from
+# that raw axis's max (max - raw, not raw - min), scaled from the axis's own range (min..max) to the screen's 1024 or
+# 768 (research C24). The quarter turns name how the panel's own axes lie against the screen's (x to the right, y
+# down), as you look at it.
+MAPPINGS = {
+    (0, 1, 1, 1): "unrotated, as expected",
+    (0, -1, 1, 1): "X flipped (mirrored left to right)",
+    (0, 1, 1, -1): "Y flipped (mirrored top to bottom)",
+    (0, -1, 1, -1): "turned 180 degrees (X and Y both flipped)",
+    (1, 1, 0, 1): "X and Y swapped (mirrored across the top-left to bottom-right diagonal)",
+    (1, -1, 0, -1): "X and Y swapped and both flipped (mirrored across the other diagonal)",
+    (1, 1, 0, -1): "a quarter turn (the panel's axes turned anticlockwise from the screen's)",
+    (1, -1, 0, 1): "a quarter turn (the panel's axes turned clockwise from the screen's)",
+}
+RAW = ("raw x", "raw y")
+
+
+def touch_ranges(axes):
+    """The raw ranges, x then y, each (min, max): ABS_MT_POSITION_X/Y, else ABS_X/Y, else I12's 1024x768."""
     xr, yr = axes.get("53") or axes.get("0"), axes.get("54") or axes.get("1")
-    xm, ym = (xr["max"] if xr else 1024), (yr["max"] if yr else 768)
+    return ((xr["min"], xr["max"]) if xr else (0, 1024)), ((yr["min"], yr["max"]) if yr else (0, 768))
 
-    def lo(v, m):
-        return v < 0.2 * m
 
-    def hi(v, m):
-        return v > 0.8 * m
+def ranges_read(axes):
+    """Whether EVIOCGABS gave both ranges (else touch_ranges falls back to I12's 1024x768)."""
+    return bool((axes.get("53") or axes.get("0")) and (axes.get("54") or axes.get("1")))
 
-    if lo(a[0], xm) and lo(a[1], ym) and hi(b[0], xm) and hi(b[1], ym):
-        verdict = ("as expected (about (0,0) and (%d,%d)): unrotated, or X and Y swapped (two taps on one diagonal "
-                   "can't tell those apart)" % (xm - 1, ym - 1))
-    elif hi(a[0], xm) and hi(a[1], ym) and lo(b[0], xm) and lo(b[1], ym):
-        verdict = "both axes flipped (turned 180 degrees), or swapped across the other diagonal"
-    elif hi(a[0], xm) and lo(a[1], ym) and lo(b[0], xm) and hi(b[1], ym):
-        verdict = "X flipped, or turned 90 degrees"
-    elif lo(a[0], xm) and hi(a[1], ym) and hi(b[0], xm) and lo(b[1], ym):
-        verdict = "Y flipped, or turned 90 degrees the other way"
+
+def ranges_words(axes):
+    """The ranges as the corner lines name them: 1024x768 from 0, else min..max on each axis; I12's when none came."""
+    if not ranges_read(axes):
+        return "I12's 1024x768, none read"
+    (x0, x1), (y0, y1) = touch_ranges(axes)
+    return "%dx%d" % (x1, y1) if x0 == y0 == 0 else "%d..%d x %d..%d" % (x0, x1, y0, y1)
+
+
+def _share(p, rng):
+    """A raw position as shares of its ranges (0 at min, 1 at max; outside them below 0 or above 1)."""
+    return tuple((v - lo) / float(hi - lo or 1) for v, (lo, hi) in zip(p, rng))
+
+
+def _same_place(p, q, rng):
+    """Whether raw p is within SAME_PLACE of raw q on both axes, each range taken as PANEL_SPAN at most."""
+    return all(abs(a - b) <= SAME_PLACE * min(hi - lo or 1, PANEL_SPAN) for a, b, (lo, hi) in zip(p, q, rng))
+
+
+def tap_roles(contacts, axes, real=None):
+    """What each contact counts as, in the order they ended: the index in CORNERS of the corner it is, "again" (the
+    corner before it tapped again: within SAME_PLACE of it, as wide as NEAR_CORNER), "ghost" (one of I13's short
+    contacts, by real(); by default under two frames), "nowhere" (no position came), or "extra" (after the three
+    corners)."""
+    rng = touch_ranges(axes)
+    roles, last = [], None
+    for c in contacts:
+        if not (real(c) if real else c["frames"] >= 2):
+            roles.append("ghost")
+        elif not c["first"]:
+            roles.append("nowhere")
+        elif last is not None and _same_place(c["first"], last, rng):
+            roles.append("again")
+        elif sum(isinstance(r, int) for r in roles) >= len(CORNERS):
+            roles.append("extra")
+        else:
+            roles.append(sum(isinstance(r, int) for r in roles))
+            last = c["first"]
+    return roles
+
+
+def role_words(roles, i, rule):
+    """The live words for contact i, as it ends (hands touch's contact lines). They name each tap by its place in
+    the order, so a tap at another corner shows here: the reading can't tell (corner_words)."""
+    r = roles[i]
+    if r == "ghost":
+        return "under %s: one of I13's short contacts, not a tap" % rule
+    if r == "nowhere":
+        return "no position came: not counted"
+    if r == "extra":
+        return "after the three corners: not used"
+    if r == "again":
+        n = [x for x in roles[:i] if isinstance(x, int)][-1]
+        return "the same place again: still the %s tap" % CORNERS[n]
+    if r + 1 < len(CORNERS):
+        return "the %s tap; next, %s" % (CORNERS[r], CORNERS[r + 1].upper())
+    return "the %s tap: that's all three (Enter here ends it sooner)" % CORNERS[r]
+
+
+def _along(a, b):
+    """The raw axis a move from a to b (in shares) runs along and its sign, (0 or 1, 1 or -1), and whether it was
+    short (under MOVE_MIN, one axis leading LEAD to 1); or None, with how far each axis moved."""
+    d = (b[0] - a[0], b[1] - a[1])
+    i = 0 if abs(d[0]) >= abs(d[1]) else 1
+    lead, cross = abs(d[i]), abs(d[1 - i])
+    way = (i, 1 if d[i] > 0 else -1)
+    if lead >= MOVE_MIN and cross <= MOVE_CROSS:
+        return way, False, ""
+    if lead < MOVE_MIN and lead >= LEAD * cross:
+        return way, True, ""
+    return None, False, "raw x moved %d%% of its range and raw y %d%%" % (round(abs(d[0]) * 100),
+                                                                          round(abs(d[1]) * 100))
+
+
+def corner_words(contacts, axes, real=None, rule="two frames"):
+    """The corners line and the panel line of C24 I12: (the three corner taps, the way the panel lies that they
+    settle), the second None when fewer than three were tapped. The taps are tap_roles' corners: top-left,
+    top-right, bottom-right, in that order. The panel is one of MAPPINGS: which raw axis runs along the screen's x
+    and which along its y, and whether each is flipped. Also says when the taps weren't near their corners, cover
+    only part of the ranges, fall outside them, or when the ranges' shape doesn't fit (the panel is 1024x768
+    landscape, D3, so portrait ranges come with a swap).
+
+    Its limit: taps in another order that still runs along two edges read as another of the eight, as a mirrored
+    order on one panel is the right order on a mirrored panel. The four that go down or up an edge first read as a
+    swap or a quarter turn, which landscape ranges flag; the three that go along the top or bottom edge from another
+    corner (top-right first, or along the bottom) read as a flip or turned 180 degrees, and nothing here can flag
+    them. The live lines (role_words) are the owner's check: each names a tap by its place in the order."""
+    rng = touch_ranges(axes)
+    (x0, x1), (y0, y1) = rng
+    read, size = ranges_read(axes), ranges_words(axes)
+    roles = tap_roles(contacts, axes, real)
+    pts = [c["first"] for c, r in zip(contacts, roles) if isinstance(r, int)]
+    extra = [c["first"] for c, r in zip(contacts, roles) if r == "extra"]
+    need = "three are needed: %s, in that order" % ", ".join(CORNERS)
+    if not pts:
+        return "no tap with a position that lasted %s: the corners weren't measured (%s)" % (rule, need), None
+    if len(pts) < len(CORNERS):
+        return ("only %d place%s tapped (taps that lasted %s; the same place again counts once), at %s: the corners "
+                "weren't measured (%s)" % (len(pts), "" if len(pts) == 1 else "s", rule,
+                                           " ".join("(%d,%d)" % p for p in pts), need)), None
+    taps = "%s of %s" % (", ".join("%s (%d,%d)" % (n, p[0], p[1]) for n, p in zip(CORNERS, pts)), size)
+    if any(not (lo <= v <= hi) for p in pts for v, (lo, hi) in zip(p, rng)):
+        taps += ("; some taps fall outside the ranges EVIOCGABS gave: those ranges may not be this panel's" if read
+                 else "; some taps fall outside I12's 1024x768 (no ranges were read)")
+    if extra:
+        taps += "; %d more tap%s after them not used, %s (%d,%d)" % (
+            len(extra), "" if len(extra) == 1 else "s", "at" if len(extra) == 1 else "the first at", extra[0][0],
+            extra[0][1])
+    sh = [_share(p, rng) for p in pts]
+    sx, short_x, why_x = _along(sh[0], sh[1])
+    sy, short_y, why_y = _along(sh[1], sh[2])
+    portrait = (x1 - x0) < (y1 - y0)
+    if sx is None or sy is None or sx[0] == sy[0]:
+        if sx is None:
+            panel = ("unclear: from the top-left tap to the top-right one, %s (along an edge, only one of them "
+                     "should move)" % why_x)
+        elif sy is None:
+            panel = ("unclear: from the top-right tap to the bottom-right one, %s (along an edge, only one of them "
+                     "should move)" % why_y)
+        else:
+            panel = "unclear: both moves ran along %s (the two edges must differ)" % RAW[sx[0]]
+        panel += ": were they tapped %s, in that order? Look at the numbers" % ", ".join(CORNERS)
+        if portrait:
+            panel += "; the controller's ranges are portrait (%s): X and Y are likely swapped" % size
+        return taps, panel
+    panel = "%s: screen x from %s%s, screen y from %s%s" % (
+        MAPPINGS[sx + sy], RAW[sx[0]], " flipped" if sx[1] < 0 else "", RAW[sy[0]], " flipped" if sy[1] < 0 else "")
+    if short_x or short_y:  # the axes a short move ran along: each spans under MOVE_MIN of its range
+        spans = ["%d%% of %s's range" % (round(abs(sh[b][m[0]] - sh[a][m[0]]) * 100), RAW[m[0]])
+                 for (a, b), m, short in (((0, 1), sx, short_x), ((1, 2), sy, short_y)) if short]
+        panel += ("; but the moves along the edges cover only %s: %s may be larger than what the panel reports, or "
+                  "the taps weren't near the corners (look at the numbers)" % (
+                      " and ".join(spans), "the ranges EVIOCGABS gave" if read else
+                      "I12's 1024x768 (no ranges were read)"))
     else:
-        verdict = "neither corner where expected: look at the numbers"
-    if xm < ym:  # the panel is 1024x768 landscape (D3): a portrait range points to a swap
-        verdict += "; the controller's ranges are portrait (%dx%d): X and Y are likely swapped" % (xm, ym)
-    return "first tap at (%d,%d), last at (%d,%d) of %dx%d: %s" % (a[0], a[1], b[0], b[1], xm, ym, verdict)
+        def on_screen(s, m):
+            return s[m[0]] if m[1] > 0 else 1 - s[m[0]]
+
+        if any(abs(on_screen(s, sx) - e[0]) > NEAR_CORNER or abs(on_screen(s, sy) - e[1]) > NEAR_CORNER
+               for s, e in zip(sh, ((0, 0), (1, 0), (1, 1)))):
+            panel += "; but the taps weren't all near those corners: look at the numbers"
+    swapped = sx[0] == 1
+    if portrait and swapped:
+        panel += "; its ranges are portrait (%s), as a swap makes them" % size
+    elif portrait:
+        panel += "; yet its ranges are portrait (%s): look at the numbers" % size
+    elif swapped and (x1 - x0) > (y1 - y0):
+        panel += ("; yet its ranges are landscape (%s): look at the numbers (taps that went down or up an edge "
+                  "first, such as top-left, bottom-left, bottom-right, read as a swap or a quarter turn)" % size)
+    return taps, panel
 
 
 TPCTRL_PATH = "/sys/class/anbernic_misc/tpctrl"
@@ -3401,7 +3570,7 @@ def hands_touch(h):
     h.after = touch_after
     if sub:
         h.tell("The bottom screen shows the menu's helper (subscreen.dge), and with touch on a tap may reach what it "
-               "draws in that corner too: if a tap opens or changes anything, say so at the end.")
+               "draws in those corners too: if a tap opens or changes anything, say so at the end.")
     h.go("Have the stylus ready. Press Enter here to start: tpctrl goes to 0 (touch on) for %d s, then back." %
          TOUCH_SECS)
     tc, dev, res = Touches(), {}, None
@@ -3412,13 +3581,19 @@ def hands_touch(h):
             if k == "D":
                 dev = v
             elif k == "R":
-                h.tell("Now, with the stylus: tap the bottom panel's TOP-LEFT corner, then its BOTTOM-RIGHT corner. "
-                       "(%d s; Enter ends it sooner)" % TOUCH_SECS)
+                h.tell("Now, with the stylus, tap the bottom panel's three corners, once each, in this order: "
+                       "TOP-LEFT, then TOP-RIGHT, then BOTTOM-RIGHT (along the top edge, then down the right one). "
+                       "Each tap shows here as it comes, with the corner it counts as: if one names a corner you "
+                       "didn't tap, press Enter and run the step again. (%d s; Enter ends it sooner)" % TOUCH_SECS)
             elif k == "E":
-                for c in tc.feed(v):
-                    h.tell("  contact %d: down at %s, %d frame%s, %d ms" % (
-                        len(tc.contacts), "(%d,%d)" % c["first"] if c["first"] else "?", c["frames"],
-                        "" if c["frames"] == 1 else "s", round(tc.duration(c) * 1000)))
+                ended = tc.feed(v)
+                roles = tap_roles(tc.contacts, dev.get("axes") or {}, tc.real) if ended else []
+                for c in ended:
+                    i = next(j for j, x in enumerate(tc.contacts) if x is c)
+                    h.tell("  contact %d: down at %s, %d frame%s, %d ms: %s" % (
+                        i + 1, "(%d,%d)" % c["first"] if c["first"] else "?", c["frames"],
+                        "" if c["frames"] == 1 else "s", round(tc.duration(c) * 1000),
+                        role_words(roles, i, tc.rule())))
         elif kind == "key":
             if v is None:
                 raise KeyboardInterrupt
@@ -3443,7 +3618,10 @@ def hands_touch(h):
     contacts = tc.close()
     h.say("C24 I12 protocol: %s; %d contact%s" % (tc.protocol(axes), len(contacts), "" if len(contacts) == 1 else
                                                   "s"))
-    h.say("C24 I12 corners: %s" % corner_words(contacts, axes, tc.real, tc.rule()))
+    taps, panel = corner_words(contacts, axes, tc.real, tc.rule())
+    h.say("C24 I12 corners: %s" % taps)
+    if panel:  # its own line, so the reading DS-1 needs starts one
+        h.say("C24 I12 the panel: %s" % panel)
     ghosts = [c for c in contacts if not tc.real(c)]
     h.say("C24 I13 short contacts (down for under %s%s): %s" % (
         tc.rule(), "" if tc.mode == "A" else "; not A, so judged by time: the kernel passes on only frames that "
@@ -3461,16 +3639,30 @@ def hold_note(c):
     return "; its log: %s" % " | ".join(lines[-3:]) if lines else ""
 
 
-# Never Power: it sleeps the DS+, and the lid step measures what a sleep does to an app (C16's power press, I19).
+# Never Power while the DS+ is awake: it sleeps it, and the lid step measures what a sleep does to an app (C16's power
+# press, I19). It is pressed briefly only to wake a DS+ still asleep after the lid, as the last resort (rl.WAKE; the
+# owner's answer, 30 Nov 2026).
 SIGNAL_ACTIONS = (("Menu", "Menu (the RG button) once"), ("Return", "Return once"),
                   ("Menu+Start", "Menu and Start together, once"))
 # C16's last part, optional: Auto Lock, which is set at the menu, so before the probe started. Skipping is the
-# default (Enter alone, as at the prompts before it): only y measures it.
-AUTOLOCK = ("Optional, C16's last part: only if Auto Lock was set to its shortest in Settings before the probe "
-            "started. Leave the DS+ untouched for longer than that time (it may lock, or sleep: then, to wake it, %s), "
-            "then type y and Enter here. Just Enter skips it (if Auto Lock wasn't set)." % rl.WAKE)
+# default (Enter alone, as at the prompts before it): only a time, then y, measures it. The step asks the time Auto
+# Lock is set to, and an idle shorter than that is not measured (the owner's answer, 30 Nov 2026). The menu's
+# choices aren't known (H13 only names the setting), so the owner types it: a number and a unit (AUTOLOCK_RX). The
+# idle prompt gives no wake words: waking the DS+ then (the lid is itself a sleep, Power sleeps an awake one) would
+# be measured as Auto Lock's doing. The step asks the DS+ after y, and only a DS+ that doesn't answer gets them.
+AUTOLOCK_HOW = "a number and a unit, s for seconds or m for minutes (such as 30s, 1m or 2 min)"
+AUTOLOCK_ASK = ("Optional, C16's last part: Auto Lock, only if you set it in Settings before the probe started. What "
+                "is it set to? Type the time, %s, and Enter. Just Enter skips it (if Auto Lock wasn't set, or is "
+                "off)." % AUTOLOCK_HOW)
+AUTOLOCK_AGAIN = "I can't read '%%s' as a time. Type %s, and Enter; or just Enter to skip it." % AUTOLOCK_HOW
+AUTOLOCK_IDLE = ("Now leave the DS+ untouched for more than %s: until this PC's clock shows %s, or later. It may lock "
+                 "or sleep, and its screens may go dark: don't touch it, not even to wake it. Then type y and Enter "
+                 "here: I ask the DS+ then, and if it doesn't answer I say how to wake it. Just Enter skips it.")
+AUTOLOCK_RX = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?)\.?\s*$", re.I)
+AUTOLOCK_MARGIN = 30  # s the probe needs past the idle's end, for the owner's y and the check after it
 AUTOLOCK_BACK = ("Set Auto Lock back in Settings once the menu is back (step 6's release, or a fresh start of the "
                  "probe before step 5).")
+AUTOLOCK_BACK_IF = "If you set Auto Lock for this round: " + AUTOLOCK_BACK[0].lower() + AUTOLOCK_BACK[1:]
 
 
 def ignored_note(p):
@@ -3516,38 +3708,114 @@ def hands_signals(h):
                 break
     else:
         autolock(h)
-    h.say("C16 I19 Power: not pressed (it sleeps the DS+; hands lid measures what a sleep does to an app)")
+    h.say("C16 I19 Power: not asked for (it sleeps the DS+; hands lid measures what a sleep does to an app)")
     if h.sess.p.poll() is None:  # after a dropped link there is nothing left to tell
         h.finish()
 
 
+def autolock_secs(text):
+    """Auto Lock's time as the owner typed it (a number and a unit: 30s, 1m, 2 min, 1.5 minutes), in whole seconds,
+    rounded up, so a time the idle fell short of never reads as the idle's; None when it isn't one (no unit, no
+    number, or under a second)."""
+    m = AUTOLOCK_RX.match(text or "")
+    if not m:
+        return None
+    # round() first: 4.1 min is 246 s, not the float's 245.99999999999997
+    secs = round(float(m.group(1).replace(",", ".")) * (60 if m.group(2).lower().startswith("m") else 1), 6)
+    return int(math.ceil(secs)) if secs >= 1 else None
+
+
+def span_words(secs):
+    """90 -> '1 min 30 s', in whole seconds (an idle is cut down to them, so it never reads as long as a time it
+    fell short of)."""
+    m, s = divmod(int(secs), 60)
+    return ("%d min" % m + (" %d s" % s if s else "")) if m else "%d s" % s
+
+
+def idle_end(now, secs):
+    """When the idle prompt says the owner may type y: past Auto Lock's time, rounded up to a whole minute, as a
+    panel clock shows only hours and minutes."""
+    return int(math.ceil((now + secs + 1) / 60.0)) * 60
+
+
+def link_dropped(e):
+    """Whether an Abort from Hands.key is the session's end (the link, or the DS+ asleep), not its own time limit."""
+    return str(e).startswith("FAILED:")
+
+
+def autolock_dropped(h, e, when, set_to=None):
+    """The round's line when the link dropped, wherever it did, with how to wake the DS+ and look afterwards."""
+    h.say("C16 Auto Lock: the link dropped %s (%sthe DS+ may have slept: %s). To wake it: %s Then run make "
+          "device-check-rgds RGDS=root@<address>: its C16 line shows whether the probe lived and what it got." % (
+              when, "Auto Lock set to %s; " % set_to if set_to else "", str(e).replace("FAILED: ", "")[:120],
+              rl.WAKE))
+    h.tell(AUTOLOCK_BACK if set_to else AUTOLOCK_BACK_IF)
+
+
 def autolock(h):
-    """The optional idle round: does Auto Lock signal, end or sleep an Apps program? The link may drop if it
-    sleeps the DS+; then the check's C16 line says, once the DS+ is awake, whether the probe lived."""
+    """The optional idle round: does Auto Lock signal, end or sleep an Apps program? The owner says what Auto Lock is
+    set to, then leaves the DS+ untouched for longer, by this PC's clock (h.clock), from the prompt to their y: an
+    idle shorter than Auto Lock's time is not measured (the owner's answer, 30 Nov 2026). The link may drop if it
+    sleeps the DS+, at a prompt or at the check after y: then the round's line says so, and the check's C16 line
+    says, once the DS+ is awake, whether the probe lived."""
     c = ask_check(h, "before idle")
     p = c.get("probe") or {}
     if not p.get("alive"):
         h.say("C16 Auto Lock: not measured (the probe isn't running)")
         return
-    pid, base = p.get("pid"), len(p.get("signals") or [])
-    t0 = time.monotonic()
-    if h.key(AUTOLOCK).strip().lower() != "y":
+    pid, base, left = p.get("pid"), len(p.get("signals") or []), p.get("left")
+    try:
+        answer = h.key(AUTOLOCK_ASK).strip()
+        secs = autolock_secs(answer)
+        while answer and secs is None:
+            answer = h.key(AUTOLOCK_AGAIN % answer).strip()
+            secs = autolock_secs(answer)
+    except Abort as e:
+        if not link_dropped(e):
+            raise
+        autolock_dropped(h, e, "before the idle started")
+        return
+    if not answer:
         h.say("C16 Auto Lock: skipped (not measured)")
         return
-    idle = time.monotonic() - t0  # by this PC's clock: how long the DS+ was left untouched
+    set_to = span_words(secs)
+    now = h.wall()
+    end = idle_end(now, secs)
+    if left is not None and end - now + AUTOLOCK_MARGIN > left:  # the probe would end by itself first
+        h.say("C16 Auto Lock: not measured (set to %s, and the probe has %s left: it would end by itself before the "
+              "idle does)" % (set_to, mins(max(0, left))))
+        h.tell(AUTOLOCK_BACK)
+        return
+    t0 = h.clock()
+    try:
+        typed = h.key(AUTOLOCK_IDLE % (set_to, time.strftime("%H:%M", time.localtime(end))))
+    except Abort as e:
+        if not link_dropped(e):
+            raise
+        autolock_dropped(h, e, "during the idle, %s into it" % span_words(h.clock() - t0), set_to)
+        return
+    if typed.strip().lower() != "y":
+        h.say("C16 Auto Lock: skipped (not measured; set to %s)" % set_to)
+        h.tell(AUTOLOCK_BACK)
+        return
+    idle = h.clock() - t0  # by this PC's clock: how long the DS+ was left untouched
+    if idle < secs:
+        h.say("C16 Auto Lock: not measured, too short: the DS+ was left untouched %s by this PC's clock, and Auto "
+              "Lock is set to %s; to measure it, run the step again (Menu, Return and Menu+Start come first)" % (
+                  span_words(idle), set_to))
+        h.tell(AUTOLOCK_BACK)
+        return
     try:
         c = ask_check(h, "after idle")
     except Abort as e:
-        h.say("C16 Auto Lock: the link dropped during the idle of %d s (the DS+ may have slept: %s). To wake it, %s; "
-              "then run make device-check-rgds RGDS=root@<address>: its C16 line shows whether the probe lived and "
-              "what it got." % (idle, str(e).replace("FAILED: ", "")[:120], rl.WAKE))
-        h.tell(AUTOLOCK_BACK)
+        autolock_dropped(h, e, "during the idle of %s" % span_words(idle), set_to)
         return
     p = c.get("probe") or {}
     sig = (p.get("signals") or [])[base:]
-    h.say("C16 I17 I21 Auto Lock idle (%d s untouched, by this PC's clock): the probe %s; new signals: %s%s; %s%s" % (
-        idle, "is still running" if p.get("alive") and p.get("pid") == pid else probe_now(p),
-        ", ".join(sig) or "none", ignored_note(p), dmenu_words(c), hold_note(c)))
+    h.say("C16 I17 I21 Auto Lock idle (%s untouched, by this PC's clock; Auto Lock set to %s): the probe %s; new "
+          "signals: %s%s; %s%s" % (
+              span_words(idle), set_to, "is still running" if p.get("alive") and p.get("pid") == pid else probe_now(p),
+              ", ".join(sig) or "none", ignored_note(p), dmenu_words(c), hold_note(c)))
     h.tell(AUTOLOCK_BACK)
 
 
@@ -3914,9 +4182,13 @@ def fetch_lid(h, started):
         except dl.Failed as e:
             h.tell("  the DS+ doesn't answer yet (%s): asking again in 5 s" % str(e)[:100])
         if time.monotonic() > deadline:
-            raise Abort("FAILED: the DS+ didn't answer within 90 s. What the capture saw stays on the DS+ in "
-                        "/tmp/meshflash-ds0/lid.json until it restarts: once it answers, `ssh root@<address> cat "
-                        "/tmp/meshflash-ds0/lid.json` shows it (masked already).")
+            # A Power press made to wake it lands among the lid's keys (the capture reads rk805 pwrkey): only the
+            # owner can say it was theirs.
+            raise Abort("FAILED: the DS+ didn't answer within 90 s: asleep, or off the Wi-Fi. To wake it: %s If it "
+                        "came to a Power press, tell Claude: the capture may show it among the lid's keys. What the "
+                        "capture saw stays on the DS+ in /tmp/meshflash-ds0/lid.json until it restarts: once it "
+                        "answers, `ssh root@<address> cat /tmp/meshflash-ds0/lid.json` shows it (masked already)." %
+                        rl.WAKE)
         time.sleep(5)
 
 
@@ -4057,7 +4329,8 @@ STEPS = collections.OrderedDict([
                  "(no grab: the system goes on seeing them), and each axis's range (EVIOCGABS)",
         "writes": "nothing",
         "you": "press each button I name, once (24 prompts, 15 s each; Enter skips one you can't find; if the probe "
-               "ends on the way, I say so and you start it again from Apps). Never Power"}),
+               "ends on the way, I say so and you start it again from Apps). Never Power while the DS+ is awake: it "
+               "puts it to sleep"}),
     ("touch", {
         "fn": hands_touch, "ids": "C24 (I12, I13, I14)", "time": "about a minute",
         "reads": "the touch panel's ranges (EVIOCGABS) and 15 s of its events, read-only",
@@ -4065,15 +4338,18 @@ STEPS = collections.OrderedDict([
                   "happens and read back; and the saved value in /tmp/meshflash-ds0/touch-tpctrl.txt, in case the "
                   "link drops (removed once the put-back reads back right; if an earlier run left one that tpctrl "
                   "doesn't match, nothing is written and it says how to put it back)",
-        "you": "with the stylus, tap the bottom panel's top-left corner, then its bottom-right corner, and say "
-               "whether a tap opened or changed anything (the menu's lower-screen helper may be drawn there)"}),
+        "you": "with the stylus, tap the bottom panel's top-left corner, then its top-right corner, then its "
+               "bottom-right corner, in that order (each tap's line names the corner it counts as: if one names a "
+               "corner you didn't tap, press Enter and run it again), and say whether a tap opened or changed "
+               "anything (the menu's lower-screen helper may be drawn there)"}),
     ("signals", {
         "fn": hands_signals, "ids": "C16 (I17, I21)", "time": "2 to 4 minutes",
         "reads": "whether the probe is still running, /tmp/meshflash-ds0/probe-signals.txt and the probe's own log",
         "writes": "nothing",
         "you": "press Menu, then Return, then Menu+Start, with Enter here after each; if the probe ends, start it "
-               "again from Apps. Optionally, leave the DS+ idle past Auto Lock's shortest time (set before the probe "
-               "started), then type y. Never Power"}),
+               "again from Apps. Optionally, if you set Auto Lock before the probe started: type the time it is set "
+               "to, leave the DS+ untouched until the time I give (don't wake it, even if its screens go dark), then "
+               "type y. Never Power while the DS+ is awake: it puts it to sleep"}),
     ("lid", {
         "fn": hands_lid, "ids": "C20 C38 (I6, I19, U21, U22)", "time": "2 to 3 minutes (90 s more if the Wi-Fi "
                                                                        "must come back after a sleep)",

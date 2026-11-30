@@ -40,15 +40,20 @@ SHELL TERM LANG LC_* XDG_* WAYLAND_* SDL_* LD_LIBRARY_PATH DISPLAY WESTON_OUTPUT
 only).
 
 **If the DS+ sleeps or the link drops.** A closed lid sleeps the DS+ (I19), and so may Auto Lock (step 3a.4 can measure
-that). Open the lid; if it is open already, close it for a moment and open it again (I19: it resumes in about 3 s; a
-gamepad button may not wake it, its keys being polled, I2). Wait for its Wi-Fi to come back (a few seconds), and run the
-step again: every step can be run again. A step whose link drops says so in plain words. The touch step still puts
-`tpctrl` back on the DS+ (and if it can't confirm that, prints the one command that does); the lid step's capture
-finishes on the DS+ by itself and is fetched when the DS+ answers again. A holding probe ends by itself after 15 minutes
-(counted in seconds slept). A restart of the DS+ clears everything DS-0 put in `/tmp`, if `/tmp` is memory there: the
-check's C25 line shows its filesystem, and `ACTION=remove` says which it is and, if it isn't memory, what is left and
-the command to delete it (your call). If Auto Lock gets in the way of a step at the menu (3b), you may set it longer for
-that step (your call; set it back at the end).
+that). To wake it, open the lid; if it is open already, close it for a moment and open it again (I19: it resumes in
+about 3 s; a gamepad button may not wake it, its keys being polled, I2). Give its Wi-Fi a minute to come back, and check
+the DS+ is on your Wi-Fi (your router's list of devices, as in step 0; if it shows the DS+ at another address, use that
+one). Only if it still doesn't answer the T14 after that, and its screens stay dark, press Power once, briefly: the last
+resort (your answer, 30 Nov 2026). Dark screens alone don't mean asleep: the holding probe may leave them dark, and an
+awake DS+ off the Wi-Fi doesn't answer either. While the DS+ is awake, never press Power: it puts it to sleep, and step
+3a.5 (the lid) measures what a sleep does. If it came to a Power press, tell Claude in which step (the summaries can't
+know). Then run the step again: every step can be run again. A step whose link drops says so in plain words. The touch
+step still puts `tpctrl` back on the DS+ (and if it can't confirm that, prints the one command that does); the lid
+step's capture finishes on the DS+ by itself and is fetched when the DS+ answers again. A holding probe ends by itself
+after 15 minutes (counted in seconds slept). A restart of the DS+ clears everything DS-0 put in `/tmp`, if `/tmp` is
+memory there: the check's C25 line shows its filesystem, and `ACTION=remove` says which it is and, if it isn't memory,
+what is left and the command to delete it (your call). If Auto Lock gets in the way of a step at the menu (3b), you may
+set it longer for that step (your call; set it back at the end).
 
 ## 0. Your DS+, once
 
@@ -137,32 +142,48 @@ before 3a and tell Claude.
    every TERM, HUP and INT it gets to `/tmp/meshflash-ds0/probe-signals.txt`, until the flag goes or 15 minutes pass.
    The screens may stay as they are, or go dark: that is the probe holding, not a crash. Each step below checks it is
    running and stops, with how to start it, if not. Optional, for step 4's last round: before starting the probe, set
-   Auto Lock to its shortest in Settings (your call). It then applies to steps 2 to 5 as well (a lock or sleep there:
-   see "If the DS+ sleeps" above), and Settings is the menu's, which the holding probe keeps away: set it back the next
-   time the menu is back, at a fresh start before step 5 (release, wait for the menu, Settings, hold, Apps) or after
-   step 6's release (the signals step and the release remind you).
+   Auto Lock to its shortest in Settings (your call), and note the time it shows: step 4 asks for it. It then applies to
+   steps 2 to 5 as well (a lock or sleep there: see "If the DS+ sleeps" above), and Settings is the menu's, which the
+   holding probe keeps away: set it back the next time the menu is back, at a fresh start before step 5 (release, wait
+   for the menu, Settings, hold, Apps) or after step 6's release (the signals step and the release remind you).
 2. **`STEP=buttons`** (C18, C19: I2 to I5, I7, I8; 3 to 6 minutes). Reads key and stick events from every input device
    but the touch panel and the headset ones, read-only, and each axis's range (EVIOCGABS); writes nothing. You press
    each button it names, once: A, B, X, Y, L1, R1, L2, R2, Select, Start, L3, the D-pad's four ways, the stick's four
    ways (all the way, then let go), volume up and down, any other button you can find (the second ADC key of I7, if
    there is one; not Menu or Return, which come next), and last Menu (the RG button) and Return, which may end the
-   probe. 15 s each; Enter skips one you can't find. **Never Power**: it sleeps the DS+. Before each prompt it asks the
-   DS+ whether the probe still holds; if it has ended (its time limit, or a key), it says so and asks you to start it
-   again from Apps, or to stop there. It shows which device sent which code, by the research's name first (`KEY 314 (I2:
-   L2; kernel name BTN_SELECT)`: the kernel's names belong to other buttons on this pad), against the research's table.
-   Its last line names the probe's state after Menu and Return only if they were pressed.
+   probe. 15 s each; Enter skips one you can't find. **Never Power while the DS+ is awake**: it puts it to sleep. Press
+   it briefly only to wake a DS+ that is still asleep after the lid, as the last resort ("If the DS+ sleeps" above).
+   Before each prompt it asks the DS+ whether the probe still holds; if it has ended (its time limit, or a key), it says
+   so and asks you to start it again from Apps, or to stop there. It shows which device sent which code, by the
+   research's name first (`KEY 314 (I2: L2; kernel name BTN_SELECT)`: the kernel's names belong to other buttons on
+   this pad), against the research's table. Its last line names the probe's state after Menu and Return only if they
+   were pressed.
 3. **`STEP=touch`** (C24: I12 to I14; a minute). Reads the touch panel's ranges and 15 s of its events. **Writes
    `/sys/class/anbernic_misc/tpctrl`**: it saves the value, writes 0 (touch on: I14), and puts the saved value back at
    the end whatever happens, then reads it back; the saved value is also kept in `/tmp/meshflash-ds0/touch-tpctrl.txt`
    in case the link drops, and removed again once the put-back reads back right. If an earlier run left that file
    holding a value tpctrl doesn't read now, the step writes nothing and says how to put that value back first. You tap
-   the bottom panel's top-left corner, then its bottom-right corner, with the stylus. The bottom screen shows the menu's
-   lower-screen helper (`subscreen.dge`, L4) while an app runs, and with touch on a tap may reach what it draws there:
-   at the end it asks whether a tap opened or changed anything, and says whether the probe still holds. It reports the
-   ranges, multitouch protocol A or B, the two corners (two taps on one diagonal tell a flip or a turn, but not X and Y
-   swapped: it says so, and flags a controller whose ranges are portrait), and any short contact, the ghosts I13 warns
-   of: under two frames for protocol A, and under 20 ms for B or single touch, where the kernel passes on only frames
-   that change, so a stylus held still sends one frame. If it can't confirm the put-back, it prints the exact command,
+   the bottom panel's three corners with the stylus, once each, in this order: top-left, then top-right, then
+   bottom-right (along the top edge, then down the right one, so each move runs along one of the screen's axes; your
+   answer, 30 Nov 2026). Each contact shows as it comes, with the corner it counts as (or that it was too short, the
+   same place again, after the three, or that no position came). The bottom screen shows the menu's lower-screen helper
+   (`subscreen.dge`, L4) while an app runs, and with touch on a tap may reach what it draws there: at the end it asks
+   whether a tap opened or changed anything, and says whether the probe still holds. It reports the ranges, multitouch
+   protocol A or B, the three corners, and on a line of its own the way the panel lies that they settle: which of its
+   axes runs along the screen's x and which along its y, and whether each is flipped (runs the other way), one of eight
+   (unrotated, X flipped, Y flipped, turned 180 degrees, X and Y swapped, swapped across the other diagonal, or a
+   quarter turn either way), with each screen axis's source ("screen x from raw y flipped"). It says so when the taps
+   don't read as one of those (not near the corners, or a move across the panel instead of along an edge), when some
+   fall outside the ranges or cover only part of them (the ranges may then be larger than what the panel reports), and
+   when the ranges' shape doesn't fit what it found (portrait ranges without a swap, or landscape ones with a swap).
+   The order matters: taps in another order that still run along two edges read as another of the eight. Those that go
+   down or up an edge first read as a swap or a quarter turn, which landscape ranges flag; those that start at another
+   corner and go along the top or bottom edge read as a flip or turned 180 degrees, and nothing flags them. So check
+   each contact's line: if one names a corner you didn't tap, press Enter and run the step again. A tap near the corner
+   before it (within a quarter of the panel) counts as that corner again, and taps after the three aren't used. It
+   also reports any short contact, the ghosts I13 warns of: under two frames for protocol A, and under 20 ms for B or
+   single touch, where the kernel passes on only frames that change, so a stylus held still sends one frame. If it
+   can't confirm the put-back, it prints the exact command,
    `ssh root@<address> 'echo <value> > /sys/class/anbernic_misc/tpctrl'` (or, if the link dropped before the DS+ said
    what it saved, how to look and to put back the value kept in `/tmp/meshflash-ds0/touch-tpctrl.txt`); the menu also
    sets it itself when it next starts an app, and a restart resets it.
@@ -171,11 +192,20 @@ before 3a and tell Claude.
    each. After each it says whether the probe is still running and what it was sent. A signal the probe was started with
    ignored (a launcher's `app &` starts it with INT ignored) can't be caught by its shell: the lines then say so, as
    "none" for it means unknown, and meshflash, a Go program, would get it. If one ends it, start it again from Apps for
-   the next (the step asks). Then, optionally, C16's last part: if Auto Lock was set to its shortest before the probe
-   started (3a.1), leave the DS+ untouched past that time, then type y and Enter (Enter alone skips it); it says how
-   long the DS+ was left and whether the probe lived, or, if the DS+ slept and the link dropped, to run step 1 once it
-   is awake (its C16 line shows). Waking it by the lid sends the lid's keys, so the probe's log may show them. Power is
-   never pressed: it sleeps the DS+, and step 5 measures what a sleep does to an app.
+   the next (the step asks). Then, optionally, C16's last part: it asks what Auto Lock is set to (your answer, 30 Nov
+   2026). If you set it before the probe started (3a.1), type the time as a number and a unit, s for seconds or m for
+   minutes (such as 30s, 1m or 2 min), and Enter; if you didn't, just Enter. An answer it can't read is asked again.
+   It then says until when to leave the DS+ untouched: past Auto Lock's time, rounded up to a whole minute, as the
+   T14's clock shows it. Don't wake the DS+ before typing y, even if its screens go dark: the step asks it first, and
+   only if it gets no answer says how to wake it. Type y and Enter once the T14's clock shows that time (Enter alone
+   skips it). If you typed y before Auto Lock's time had passed, by the T14's clock, the round is "not measured" (too
+   short), and its line says both times: running the step again measures it (Menu, Return and Menu+Start come first).
+   If the probe hasn't that time left, and 30 s more, it isn't measured either. Otherwise it says how long the DS+ was
+   left and whether the probe lived, or, if the DS+ slept and the link dropped (at a prompt or after y), how to wake
+   it, then to run section 1's check (`make device-check-rgds`) once it is awake: its C16 line shows whether the probe
+   lived. Waking it by the lid then sends the lid's keys, so the probe's log may show them; if it came to a Power
+   press, tell Claude (the summary can't know). The step never asks for Power: it sleeps an awake DS+, and step 5
+   measures what a sleep does to an app.
 5. **`STEP=lid`** (C20, C38: I6, I19, U21, U22; 2 to 3 minutes, 90 s more if the Wi-Fi must come back). Starts a capture
    that runs on the DS+ by itself for up to 60 s, so it finishes even if the DS+ sleeps and the link drops: rk805
    pwrkey's events, the kernel log's new lines (`dmesg`, never cleared; Wi-Fi lines dropped), the suspend counters
@@ -273,7 +303,7 @@ the T14's, and whether it is synced yet). C40 (holding sleep off) is not run: re
 | C9: Weston's globals and outputs | 3b, weston | D3 to D10 |
 | C12: what the menu's settings write | 3b, settings | D19, D20, D24, H14 |
 | C15: an Apps program's user, HOME, environment, output, neighbours, shell | 2, then 1 | L3 to L8, D4, D21, I15, L22 |
-| C16: what signals or ends an Apps program (Power: never; a sleep: 3a, lid) | 3a, signals | I17, I21 |
+| C16: what signals or ends an Apps program (Power: never while awake; a sleep: 3a, lid) | 3a, signals | I17, I21 |
 | C17, C18, C21, C22: input devices, the device tree's codes, who reads them | 1 | I1 to I9, I15, I19 |
 | C19: each button's device and code, and any button not named | 3a, buttons | I2 to I5, I7, I8 |
 | C23: whether Buttons Custom changes the codes an app sees | optional, after 3b (Buttons Custom, then buttons) | I22 |
